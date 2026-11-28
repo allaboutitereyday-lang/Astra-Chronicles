@@ -113,6 +113,7 @@ export function MobileCommandSheet({
   const isPortSolaris = storyId === "port-solaris";
   const isSovereignSpire = storyId === "sovereign-spire";
   const isStarfall = storyId === "starfall-labyrinth";
+  const isAshVelvet = storyId === "ash-and-velvet";
 
   const handleAction = (cb: () => void) => {
     onClose();
@@ -135,11 +136,13 @@ export function MobileCommandSheet({
           <div className="w-full flex items-center justify-between pt-1 border-b border-white/10 pb-3">
             <div className="flex items-center gap-2">
               <div className="w-7 h-7 rounded-lg bg-rose-950/60 border border-rose-500/40 flex items-center justify-center text-rose-300">
-                <Terminal className="w-4 h-4" />
+                {isAshVelvet ? <BookOpen className="w-4 h-4 text-amber-300" /> : <Terminal className="w-4 h-4" />}
               </div>
               <div>
                 <h2 className="text-sm font-bold text-white font-mono tracking-wider leading-none">
-                  {isPortSolaris
+                  {isAshVelvet
+                    ? "412 MAPLEWOOD DOCK"
+                    : isPortSolaris
                     ? "STRAY ANCHOR DOCK"
                     : isSovereignSpire
                     ? "SPIRE COMMAND DOCK"
@@ -148,7 +151,9 @@ export function MobileCommandSheet({
                     : "COMMAND DOCK"}
                 </h2>
                 <span className="text-[9px] font-mono text-zinc-400 block mt-0.5">
-                  {isPortSolaris
+                  {isAshVelvet
+                    ? "Ash & Velvet • Housemates, Map & Journal"
+                    : isPortSolaris
                     ? "Port Solaris • Star Ledger & Housemates"
                     : isSovereignSpire
                     ? "Sovereign Spire • Blood-Ledger & Dyads"
@@ -174,10 +179,10 @@ export function MobileCommandSheet({
 
         {/* Scrollable Content */}
         <div className="flex-1 overflow-y-auto space-y-4 pr-1 pb-4">
-          {/* CATEGORY 1: TACTICAL TOOLS & STORY VISUALS */}
+          {/* CATEGORY 1: SCENE & STORY VISUALS */}
           <div>
             <p className="text-[10px] font-mono uppercase text-rose-400 font-bold tracking-widest mb-2 px-1">
-              Tactical & Story Engine
+              {isAshVelvet ? "Scene & Story Tools" : "Tactical & Story Engine"}
             </p>
             <div className="grid grid-cols-2 gap-2">
               <button
@@ -194,7 +199,7 @@ export function MobileCommandSheet({
                     {isGeneratingScene ? "Synthesizing..." : "Illustrate Scene"}
                   </span>
                   <span className="text-[10px] text-zinc-400 font-mono block truncate">
-                    Nano Banana CG
+                    {isAshVelvet ? "Graphic-Novel CG" : "Nano Banana CG"}
                   </span>
                 </div>
               </button>
@@ -212,12 +217,12 @@ export function MobileCommandSheet({
                     Flowchart
                   </span>
                   <span className="text-[10px] text-zinc-400 font-mono block truncate">
-                    Timeline Branches
+                    {isAshVelvet ? "Story Branches" : "Timeline Branches"}
                   </span>
                 </div>
               </button>
 
-              {timelineScarsCount > 0 && (
+              {!isAshVelvet && timelineScarsCount > 0 && (
                 <button
                   type="button"
                   onClick={() => handleAction(onOpenScarsModal)}
@@ -239,10 +244,12 @@ export function MobileCommandSheet({
             </div>
           </div>
 
-          {/* CATEGORY 2: HERO & LITRPG SYSTEMS */}
+          {/* CATEGORY 2: CHARACTER & CAST */}
           <div>
             <p className="text-[10px] font-mono uppercase text-amber-400 font-bold tracking-widest mb-2 px-1">
-              {isPortSolaris
+              {isAshVelvet
+                ? "Tenant, Housemates & Redbridge"
+                : isPortSolaris
                 ? "Proprietor, Housemates & Island"
                 : isSovereignSpire
                 ? "Cadet, Dyad Cohort & Spire"
@@ -259,10 +266,10 @@ export function MobileCommandSheet({
                 </div>
                 <div className="min-w-0">
                   <span className="text-xs font-bold text-zinc-100 block truncate group-hover:text-amber-200">
-                    {isPortSolaris ? "Proprietor Dossier" : "Character Sheet"}
+                    {isAshVelvet ? "Tenant Profile" : isPortSolaris ? "Proprietor Dossier" : "Character Sheet"}
                   </span>
                   <span className="text-[10px] text-zinc-400 font-mono block truncate">
-                    {isPortSolaris ? "Cool, Flair & Keepsakes" : "Stats & Inventory"}
+                    {isAshVelvet ? "Composure, Cash & Carry" : isPortSolaris ? "Cool, Flair & Keepsakes" : "Stats & Inventory"}
                   </span>
                 </div>
               </button>
@@ -278,14 +285,14 @@ export function MobileCommandSheet({
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5">
                     <span className="text-xs font-bold text-zinc-100 block truncate group-hover:text-rose-200">
-                      {isPortSolaris ? "Housemates" : "Party & Favor"}
+                      {isAshVelvet || isPortSolaris ? "Housemates" : "Party & Favor"}
                     </span>
                     <span className="text-[9px] font-mono px-1.5 py-0.2 rounded-full bg-rose-500/20 text-rose-300">
                       {partyCount}
                     </span>
                   </div>
                   <span className="text-[10px] text-zinc-400 font-mono block truncate">
-                    {isPortSolaris ? "Blush BPM & Rooms" : "Affection Matrix"}
+                    {isAshVelvet ? "Meters & Schedules" : isPortSolaris ? "Blush BPM & Rooms" : "Affection Matrix"}
                   </span>
                 </div>
               </button>
@@ -296,12 +303,12 @@ export function MobileCommandSheet({
                 className="p-3 rounded-2xl bg-zinc-900/90 border border-rose-500/40 hover:border-rose-400 hover:bg-rose-950/40 flex items-center gap-3 transition-all cursor-pointer text-left group shadow-sm relative overflow-hidden"
               >
                 <div className="w-9 h-9 rounded-xl bg-rose-950/80 border border-rose-500/60 flex items-center justify-center text-rose-300 group-hover:scale-105 transition-transform shrink-0 shadow-[0_0_12px_rgba(244,63,94,0.3)]">
-                  <Terminal className="w-4 h-4 animate-pulse" />
+                  {isAshVelvet ? <Scroll className="w-4 h-4 text-amber-300" /> : <Terminal className="w-4 h-4 animate-pulse" />}
                 </div>
                 <div className="min-w-0">
                   <div className="flex items-center gap-1">
                     <span className="text-xs font-bold text-zinc-100 block truncate group-hover:text-rose-200">
-                      {isPortSolaris ? "Star Ledger" : "System Quests"}
+                      {isAshVelvet ? "House Journal" : isPortSolaris ? "Star Ledger" : "System Quests"}
                     </span>
                     {hasUnclaimedClearance && (
                       <span className="text-[8px] font-mono px-1.5 py-0.2 rounded-full bg-emerald-500 text-black font-black animate-pulse">
@@ -310,7 +317,7 @@ export function MobileCommandSheet({
                     )}
                   </div>
                   <span className="text-[10px] text-zinc-400 font-mono block truncate">
-                    {isPortSolaris ? "Audits & Wagers" : "Scenarios & Admin"}
+                    {isAshVelvet ? "Goals & House Notes" : isPortSolaris ? "Audits & Wagers" : "Scenarios & Admin"}
                   </span>
                 </div>
               </button>
@@ -325,10 +332,10 @@ export function MobileCommandSheet({
                 </div>
                 <div className="min-w-0">
                   <span className="text-xs font-bold text-zinc-100 block truncate group-hover:text-emerald-200">
-                    Codex & Travel
+                    {isAshVelvet ? "CG Gallery" : "Codex & Travel"}
                   </span>
                   <span className="text-[10px] text-zinc-400 font-mono block truncate">
-                    {isPortSolaris ? "CGs & Keepsakes" : "CGs & Reliquary"}
+                    {isAshVelvet ? "Saved Scene Art" : isPortSolaris ? "CGs & Keepsakes" : "CGs & Reliquary"}
                   </span>
                 </div>
               </button>
@@ -344,10 +351,10 @@ export function MobileCommandSheet({
                   </div>
                   <div className="min-w-0">
                     <span className="text-xs font-bold text-zinc-100 block truncate group-hover:text-amber-200">
-                      {isPortSolaris ? "Island Guidebook" : "World Guidebook"}
+                      {isAshVelvet ? "House Dossier" : isPortSolaris ? "Island Guidebook" : "World Guidebook"}
                     </span>
                     <span className="text-[10px] text-zinc-400 font-mono block truncate">
-                      {isPortSolaris ? "10 Heroines & Rules" : "Lore, Cast & Terms"}
+                      {isAshVelvet ? "7 Housemates & Rules" : isPortSolaris ? "10 Heroines & Rules" : "Lore, Cast & Terms"}
                     </span>
                   </div>
                 </button>
@@ -410,10 +417,10 @@ export function MobileCommandSheet({
                   </div>
                   <div className="min-w-0">
                     <span className="text-xs font-bold text-zinc-100 block truncate group-hover:text-teal-200">
-                      {isPortSolaris ? "Island Map" : "Area Map"}
+                      {isAshVelvet ? "14-Room Map" : isPortSolaris ? "Island Map" : "Area Map"}
                     </span>
                     <span className="text-[10px] text-zinc-400 font-mono block truncate">
-                      {locationName || (isPortSolaris ? "Port Solaris" : "Sectors & Realm")}
+                      {locationName || (isAshVelvet ? "412 Maplewood & Redbridge" : isPortSolaris ? "Port Solaris" : "Sectors & Realm")}
                     </span>
                   </div>
                 </button>
@@ -421,29 +428,31 @@ export function MobileCommandSheet({
             </div>
           </div>
 
-          {/* CATEGORY 3: PROGRESSION & MULTIVERSE */}
+          {/* CATEGORY 3: ARCHIVES & SAVES */}
           <div>
             <p className="text-[10px] font-mono uppercase text-sky-400 font-bold tracking-widest mb-2 px-1">
-              Progression & Multiverse
+              {isAshVelvet ? "Saves & Story Memory" : "Progression & Multiverse"}
             </p>
             <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => handleAction(onNavigateToTrials)}
-                className="p-3 rounded-2xl bg-zinc-900/90 border border-blue-500/30 hover:border-blue-400 hover:bg-blue-950/30 flex items-center gap-3 transition-all cursor-pointer text-left group shadow-sm"
-              >
-                <div className="w-9 h-9 rounded-xl bg-blue-950/60 border border-blue-500/40 flex items-center justify-center text-blue-400 group-hover:scale-105 transition-transform shrink-0">
-                  <Swords className="w-4 h-4" />
-                </div>
-                <div className="min-w-0">
-                  <span className="text-xs font-bold text-zinc-100 block truncate group-hover:text-blue-200">
-                    Daily Trials
-                  </span>
-                  <span className="text-[10px] text-zinc-400 font-mono block truncate">
-                    Roguelite Arena
-                  </span>
-                </div>
-              </button>
+              {!isAshVelvet && (
+                <button
+                  type="button"
+                  onClick={() => handleAction(onNavigateToTrials)}
+                  className="p-3 rounded-2xl bg-zinc-900/90 border border-blue-500/30 hover:border-blue-400 hover:bg-blue-950/30 flex items-center gap-3 transition-all cursor-pointer text-left group shadow-sm"
+                >
+                  <div className="w-9 h-9 rounded-xl bg-blue-950/60 border border-blue-500/40 flex items-center justify-center text-blue-400 group-hover:scale-105 transition-transform shrink-0">
+                    <Swords className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <span className="text-xs font-bold text-zinc-100 block truncate group-hover:text-blue-200">
+                      Daily Trials
+                    </span>
+                    <span className="text-[10px] text-zinc-400 font-mono block truncate">
+                      Roguelite Arena
+                    </span>
+                  </div>
+                </button>
+              )}
 
               <button
                 type="button"

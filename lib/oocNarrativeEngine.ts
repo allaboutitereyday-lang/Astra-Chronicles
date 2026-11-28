@@ -596,7 +596,7 @@ Write with the effortless human immediacy, multi-stage dialogue cadence, "Armor 
 
 --- ACTIVE SCENE GROUNDING ---
 - Location: ${params.location}${params.timeOfDay ? ` (${params.timeOfDay})` : ""}
-- Protagonist: ${playerName} (${params.playerProfile?.gender || "Male"}, Age: ${params.playerProfile?.age || "22"}, Height: ${params.playerProfile?.height || "5'11\""}, ${params.playerProfile?.role || "Tactician"}, Lv.${params.playerProfile?.level || 1}, Personality: "${personaVoice.personaTitle}" — ${personaVoice.speechCadence}, Worldview: ${personaVoice.attitudeAndWorldview}, Emergent Playstyle: ${dominantTendencyLabel}${params.playerProfile?.personalityTraits?.length
+- Protagonist: ${playerName} (${params.playerProfile?.gender || "Male"}, Age: ${params.playerProfile?.age || "22"}, Height: ${params.playerProfile?.height || "5'11\""}, ${params.playerProfile?.role || (params.storyId === "ash-and-velvet" ? "Attic Room Tenant" : "Tactician")}${params.storyId === "ash-and-velvet" ? "" : `, Lv.${params.playerProfile?.level || 1}`}, Personality: "${personaVoice.personaTitle}" — ${personaVoice.speechCadence}, Worldview: ${personaVoice.attitudeAndWorldview}, Emergent Playstyle: ${dominantTendencyLabel}${params.playerProfile?.personalityTraits?.length
       ? `, Vibe: ${params.playerProfile.personalityTraits.join(", ")}`
       : ""
     })
@@ -863,7 +863,11 @@ Output your plain-text response in EXACTLY two sections separated by "=== SCENE 
           .join("\n")
       : "  * None completed yet.";
 
-  const pass2SystemPrompt = `You are a deterministic RPG State & Choice Extractor. Read the newly authored scene turn and output ONLY a valid JSON object tracking speaker, expressions, affection shift, quest objective progress, location, and 4 sharp, natural in-character next choices for ${playerFirstName}.
+  const pass2SystemPrompt = `You are a deterministic ${
+    isAshVelvet ? "Adult Visual Novel Drama State & Choice Extractor" : "RPG State & Choice Extractor"
+  }. Read the newly authored scene turn and output ONLY a valid JSON object tracking speaker, expressions, relationship shifts, ${
+    isAshVelvet ? "house/wardrobe updates, goal progress" : "quest objective progress"
+  }, location, and 4 sharp, natural in-character next choices for ${playerFirstName}.
 
 PROTAGONIST VOICE & CONVERSATIONAL CHOICE MANDATE:
 - Persona & Traits: "${personaVoice.personaTitle}" [${personaVoice.traitsList.join(", ")}]
@@ -887,7 +891,11 @@ RULES:
     - Do NOT include cast members who are merely mentioned in conversation or in another room.
     - Output [] ONLY if ${playerFirstName} is genuinely physically alone in the room at the end of SCENE PROSE.
 2. "expression_key": One of "neutral" | "intrigued" | "flustered" | "smug" | "combat_ready" | "hurt" matching the speaker's closing mood.
-3. "affection_delta": Integer from -5 to +4 (0 for routine tactical chat, +1 to +3 only when genuinely earned by cleverness, protection, or emotional resonance, negative if reckless/cold).
+3. "affection_delta": Integer from ${
+    isAshVelvet
+      ? "-4 to +3 (0 for routine small talk, +1 to +2 when earned by genuine warmth/chemistry, +3 only on major emotional breakthroughs, negative on boundary oversteps or cold friction). Also populate lust_delta (-2..+3), sensitivity_delta (0..+3), submission_delta (-2..+3), trust_delta (-4..+3), jealousy_delta (-1..+3), vice_delta (-5..+10), composure_delta (-8..+8), cash_delta (integer USD earned/spent, 0 if none), and wardrobe_key (ONLY if the speaker visibly changed clothes/undressed in SCENE PROSE, else null)."
+      : "-5 to +4 (0 for routine tactical chat, +1 to +3 only when genuinely earned by cleverness, protection, or emotional resonance, negative if reckless/cold)."
+  }
 4. "suggested_choices": Array of EXACTLY 4 distinct choices formatted strictly as: "[Tag]: 'Natural conversational spoken line' + physical action" (14–28 words total):
    - Choice 1: "[${tag1}]: ..." (push the immediate objective, fight, or deal forward)
    - Choice 2: "[${tag2}]: ..." or "[Banter/Deepen]: ..." (linger to probe subtext, tease, or share a real human moment with the speaker)
@@ -932,8 +940,27 @@ JSON SCHEMA:
       "knowsClass": false,
       "knowsOrigin": false,
       "learned_fact": null
+    }${isAshVelvet
+      ? `,
+    "wardrobe_key": null,
+    "lust_delta": 0,
+    "sensitivity_delta": 0,
+    "submission_delta": 0,
+    "trust_delta": 0,
+    "jealousy_delta": 0,
+    "vice_delta": 0,
+    "composure_delta": 0,
+    "cash_delta": 0`
+      : ""
     }
-  },
+  }${isAshVelvet
+      ? `,
+  "system_updates": {
+    "system_announcement": null,
+    "quest_updates": [],
+    "new_quest": null
+  }`
+      : `,
   "player_progression": {
     "exp_gained": 0,
     "exp_reason": null,
@@ -947,7 +974,8 @@ JSON SCHEMA:
     "system_announcement": null,
     "quest_updates": [],
     "new_quest": null
-  }${isStarfall
+  }`
+    }${isStarfall
       ? `,
   "starfall_updates": {
     "floor_cleared": false,
@@ -1152,15 +1180,37 @@ ${extractedPlayerExecution ? `PROTAGONIST EXECUTION:\n${extractedPlayerExecution
       core_memory_unlocked: resolvedCoreMemory,
       completed_objectives: rawCompletedObjectives,
       knowledge_unlocked: safeMeta.state_updates?.knowledge_unlocked || null,
+      ...(isAshVelvet
+        ? {
+            wardrobe_key: safeMeta.state_updates?.wardrobe_key || null,
+            lust_delta: Number(safeMeta.state_updates?.lust_delta || 0),
+            sensitivity_delta: Number(safeMeta.state_updates?.sensitivity_delta || 0),
+            submission_delta: Number(safeMeta.state_updates?.submission_delta || 0),
+            trust_delta: Number(safeMeta.state_updates?.trust_delta || 0),
+            jealousy_delta: Number(safeMeta.state_updates?.jealousy_delta || 0),
+            vice_delta: Number(safeMeta.state_updates?.vice_delta || 0),
+            composure_delta: Number(safeMeta.state_updates?.composure_delta || 0),
+            cash_delta: Number(safeMeta.state_updates?.cash_delta || 0),
+          }
+        : {}),
     },
-    player_progression: safeMeta.player_progression || {
-      exp_gained: 0,
-      exp_reason: null,
-      hp_change: 0,
-      mp_change: 0,
-      vitals_reason: null,
-      items_dropped: null,
-    },
+    player_progression: isAshVelvet
+      ? {
+          exp_gained: 0,
+          exp_reason: null,
+          hp_change: 0,
+          mp_change: 0,
+          vitals_reason: null,
+          items_dropped: null,
+        }
+      : safeMeta.player_progression || {
+          exp_gained: 0,
+          exp_reason: null,
+          hp_change: 0,
+          mp_change: 0,
+          vitals_reason: null,
+          items_dropped: null,
+        },
     system_updates: {
       ...(safeMeta.system_updates || {
         plausibility_score: 92,

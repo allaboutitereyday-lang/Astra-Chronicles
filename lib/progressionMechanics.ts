@@ -944,13 +944,17 @@ const WEAPON_KEYWORDS = [
 ];
 
 const ARMOR_KEYWORDS = [
-  "breastplate", "cuirass", "plate", "chainmail", "mail", "armor", "armour",
+  "breastplate", "chestplate", "cuirass", "plate armor", "plate armour", "full plate",
+  "steel plate", "iron plate", "heavy plate", "chainmail", "scalemail", "armor", "armour",
   "shield", "buckler", "aegis", "pavise",
-  "helmet", "helm", "cowl", "hood",
-  "gauntlets", "gloves", "bracers", "vambraces",
-  "greaves", "boots", "tasset",
-  "cloak", "robe", "tunic", "vest", "gambeson"
+  "helmet", "helm", "cowl",
+  "gauntlets", "bracers", "vambraces",
+  "greaves", "tasset",
+  "gambeson"
 ];
+
+const MUNDANE_HOUSEHOLD_FALSE_POSITIVE_REGEX =
+  /\b(?:dinner\s+plate|ceramic\s+plate|paper\s+plate|clean\s+plate|dirty\s+plate|warm\s+plate|hot\s+plate|empty\s+plate|full\s+plate\s+of|plate\s+of|plates?\s+(?:in\s+the\s+sink|on\s+the\s+(?:table|counter|rack))|license\s+plate|butter\s+knife|steak\s+knife|kitchen\s+knife|paring\s+knife|bread\s+knife|plastic\s+knife|pocket\s+knife|fork\s+and\s+knife|knife\s+and\s+fork|bath\s*robe|silk\s+robe|terry\s+robe|sweater\s+vest|phone\s+ring|doorbell\s+ring|key\s*ring|napkin\s+ring|onion\s+ring|coffee\s+mug|tea\s+cup|wine\s+glass|night\s*club|strip\s+club|country\s+club|golf\s+club)\b/i;
 
 const RELIC_KEYWORDS = [
   "amulet", "ring", "talisman", "pendant", "necklace", "locket", "orb",
@@ -976,7 +980,9 @@ export function detectContextualEquipmentAcquisition(params: {
   action?: string;
   storyText?: string;
   currentGear?: { weapon?: string; armor?: string; relic?: string };
+  storyId?: string;
 }): ContextualDetectedEquipment | null {
+  if (params.storyId === "ash-and-velvet") return null;
   const combinedText = `${params.action || ""} \n ${params.storyText || ""}`.trim();
   if (!combinedText) return null;
 
@@ -1003,6 +1009,10 @@ export function detectContextualEquipmentAcquisition(params: {
 
     const match = combinedText.match(pattern);
     if (match && match[1]) {
+      // Guard against mundane kitchen/household phrases (e.g., dinner plate, butter knife, bathrobe, phone ring)
+      if (MUNDANE_HOUSEHOLD_FALSE_POSITIVE_REGEX.test(match[0]) || MUNDANE_HOUSEHOLD_FALSE_POSITIVE_REGEX.test(combinedText.slice(Math.max(0, (match.index || 0) - 20), (match.index || 0) + match[0].length + 25))) {
+        continue;
+      }
       let rawName = match[1].trim();
 
       // Clean up leading filler words

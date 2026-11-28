@@ -424,14 +424,20 @@ export const ChatMessageItem = memo(function ChatMessageItem({
         ) : isLatestCharacterTurn || isTypingUser ? (
           <MarkdownRenderer
             content={streamedContent ?? msg.text}
-            mechanics={isLatestCharacterTurn ? msg.mechanics : undefined}
+            mechanics={
+              panelFrameStyle === "comic_panel"
+                ? undefined
+                : isLatestCharacterTurn
+                ? msg.mechanics
+                : undefined
+            }
             isUser={msg.sender === "user"}
             isStreaming={isStreaming}
           />
         ) : (
           <MarkdownRenderer
             content={msg.text}
-            mechanics={msg.mechanics}
+            mechanics={panelFrameStyle === "comic_panel" ? undefined : msg.mechanics}
             isUser={msg.sender === "user"}
           />
         )}
@@ -514,8 +520,9 @@ export const ChatMessageItem = memo(function ChatMessageItem({
           </div>
         )}
 
-        {/* Inline Story Vitals Impact Pill (Damage Taken / Healed / Mana Expended) */}
-        {msg.vitalsImpact &&
+        {/* Inline Story Vitals Impact Pill (Damage Taken / Healed / Mana Expended — hidden in grounded comic_panel mode) */}
+        {panelFrameStyle !== "comic_panel" &&
+          msg.vitalsImpact &&
           (msg.vitalsImpact.hpDelta !== 0 || msg.vitalsImpact.mpDelta !== 0) && (
             <div
               className={`mt-2.5 px-3 py-1.5 rounded-xl border font-mono text-xs flex flex-wrap items-center justify-between gap-2 ${

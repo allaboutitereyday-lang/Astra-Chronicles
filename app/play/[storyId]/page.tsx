@@ -229,6 +229,7 @@ import {
   tickAshVelvetClock,
   evaluateAshVelvetClockAndScheduleTick,
   getHeroineScheduleAtClock,
+  getViceLabel,
   locationsMatchAshVelvet,
   isOffSiteRedbridgeLocation,
   clampMeter,
@@ -2519,6 +2520,74 @@ export default function VisualNovelGame() {
       gameState: nextGs,
     });
   }, [currentStory?.id, gameState.dialogue, gameState.speaker, gameState.location, gameState.presentCompanions, party, chatLog.length, player.name, player.ashVelvetState]);
+
+  // Self-heal Ash & Velvet saves polluted by LitRPG equipment auto-equip (e.g. kitchen "Plate" in armor slot)
+  useEffect(() => {
+    if (currentStory?.id !== "ash-and-velvet") return;
+    const curArmor = String(player.gear?.armor || "").trim();
+    const curWeapon = String(player.gear?.weapon || "").trim();
+    const curRelic = String(player.gear?.relic || "").trim();
+    const badGearRegex =
+      /^(?:plate|iron\s+\w+|steel\s+\w+|shadow\s+\w+|arcane\s+\w+|rags|unarmored|bare\s+hands|unarmed|.*breastplate.*|.*cuirass.*|.*chainmail.*|.*broadsword.*|.*longsword.*)$/i;
+    const hasPollutedArmor = !curArmor || badGearRegex.test(curArmor);
+    const hasPollutedWeapon = !curWeapon || badGearRegex.test(curWeapon);
+    const hasPollutedRelic = !curRelic || /^none$/i.test(curRelic);
+
+    const curInv = Array.isArray(player.inventory) ? player.inventory : [];
+    const cleanedInv = curInv.filter((item) => {
+      const eff = String(item?.effect || "");
+      const desc = String(item?.description || "");
+      const nm = String(item?.name || "").trim();
+      if (
+        /Contextual Equipment|Equipped Armor|Equipped Weapon|Equipped Relic|\+\d+\s*(?:ATK|DEF|MP)\b/i.test(eff) ||
+        /Forged for active combat|contextually acquired and equipped/i.test(desc) ||
+        /^plate$/i.test(nm)
+      ) {
+        return false;
+      }
+      return true;
+    });
+    const invChanged = cleanedInv.length !== curInv.length;
+    const hasStatPts = (player.unspentStatPoints || 0) > 0;
+
+    if (!hasPollutedArmor && !hasPollutedWeapon && !hasPollutedRelic && !invChanged && !hasStatPts) {
+      return;
+    }
+
+    const conduit = String(player.conduit || "").toUpperCase();
+    const canonLoadout =
+      conduit === "SMOOTH_CHARM"
+        ? {
+            weapon: "Silver Zippo & Bartender's Corkscrew",
+            armor: "Rolled-Sleeve Black Henley & Leather Jacket",
+            relic: "Cracked Vintage Watch",
+          }
+        : conduit === "RAW_EDGE"
+        ? {
+            weapon: "Taped Knuckles & Pocket Flask",
+            armor: "Scuffed Denim Jacket & Graphic Tee",
+            relic: "Neon Bar Stamp & Spare Lighter",
+          }
+        : {
+            weapon: "Worn Multi-Tool & Heavy Keyring",
+            armor: "Faded Charcoal Flannel & Dark Jeans",
+            relic: "Clara's Brass Attic Key",
+          };
+
+    const healedPlayer: PlayerProfile = {
+      ...player,
+      unspentStatPoints: 0,
+      gear: {
+        weapon: hasPollutedWeapon ? canonLoadout.weapon : curWeapon,
+        armor: hasPollutedArmor ? canonLoadout.armor : curArmor,
+        relic: hasPollutedRelic ? canonLoadout.relic : curRelic,
+      },
+      inventory: cleanedInv,
+    };
+    playerRef.current = healedPlayer;
+    setPlayer(healedPlayer);
+    performAutoSaveRef.current?.({ player: healedPlayer });
+  }, [currentStory?.id, player]);
 
   // Self-heal corrupted choice arrays (e.g. from older saves or truncated JSON fragments)
   useEffect(() => {
@@ -6708,8 +6777,11 @@ export default function VisualNovelGame() {
         pushNotification({
           id: `cap_notice_${Date.now()}`,
           type: "quest_assigned",
-          title: "HEART RESONANCE LOCKED",
-          subtitle: `${affectedComp} favor is locked at ${currentCap}%. Complete her Companion Quest to break through this emotional barrier!`,
+          title: currentStory?.id === "ash-and-velvet" ? "GUARDED HEART" : "HEART RESONANCE LOCKED",
+          subtitle:
+            currentStory?.id === "ash-and-velvet"
+              ? `${affectedComp}'s feelings are guarded at ${currentCap}%. Share a private moment and complete her milestone in your Journal to grow closer!`
+              : `${affectedComp} favor is locked at ${currentCap}%. Complete her Companion Quest to break through this emotional barrier!`,
           difficulty: "B",
         });
       } else if (typeof delta === "number" && delta !== 0 && affectedComp) {
@@ -7723,7 +7795,16 @@ export default function VisualNovelGame() {
         setTypingUserMsgId(null);
       }
 
-      if (data.player_progression) {
+      if (currentStory?.id === "ash-and-velvet") {
+        if (data.visual_description && typeof data.visual_description === "string") {
+          const updatedAvVisualPlayer: PlayerProfile = {
+            ...playerRef.current,
+            visualDescription: data.visual_description,
+          };
+          playerRef.current = updatedAvVisualPlayer;
+          setPlayer(updatedAvVisualPlayer);
+        }
+      } else if (data.player_progression) {
         const prog = data.player_progression;
         let updatedInventory = [...playerRef.current.inventory];
 
@@ -7735,6 +7816,7 @@ export default function VisualNovelGame() {
           action: combinedActionContext,
           storyText: narrative || "",
           currentGear: playerRef.current.gear,
+          storyId: currentStory?.id,
         });
 
         if (contextualEquip) {
@@ -8127,6 +8209,7 @@ export default function VisualNovelGame() {
       // Check if the LLM escalated a hostile story moment into a Random Encounter / Story Clash
       // (Skip if this turn was already a clash action/victory/retreat resolution)
       if (
+        currentStory?.id !== "ash-and-velvet" &&
         !isClashTurn &&
         data.state_updates?.story_clash &&
         data.state_updates.story_clash.isActive &&
@@ -8594,7 +8677,10 @@ export default function VisualNovelGame() {
           const newAffection = Math.min(100, oldAffection + delta);
           [25, 50, 75, 90, 100].forEach((threshold) => {
             const milestoneId = `milestone_${compSlug}_${threshold}`;
-            const questTitle = `[COMPANION QUEST] ${canonicalName}: ${threshold}% Heart Resonance`;
+            const questTitle =
+              currentStory.id === "ash-and-velvet"
+                ? `[HOUSEMATE MILESTONE] ${canonicalName}: ${threshold}% Deeper Bond`
+                : `[COMPANION QUEST] ${canonicalName}: ${threshold}% Heart Resonance`;
 
             const alreadyTracked =
               (companionMilestones[canonicalName] || []).includes(threshold) ||
@@ -9548,9 +9634,11 @@ export default function VisualNovelGame() {
     }
 
     const verifyMsg =
-      forceManualComplete && !allDone
-        ? `[SYSTEM: Manual Clearance Override - '${targetQuest.title}']`
-        : `[SYSTEM: Clearance Verified - '${targetQuest.title}']`;
+      currentStory.id === "ash-and-velvet"
+        ? `Goal Completed — '${targetQuest.title}'`
+        : forceManualComplete && !allDone
+          ? `[SYSTEM: Manual Clearance Override - '${targetQuest.title}']`
+          : `[SYSTEM: Clearance Verified - '${targetQuest.title}']`;
     const curDirs = systemState.systemDirectives || [];
     const updatedDirs = curDirs.length > 0 && curDirs[0].toLowerCase() === verifyMsg.toLowerCase()
       ? curDirs
@@ -9565,9 +9653,9 @@ export default function VisualNovelGame() {
 
     setSystemState(nextSystemState);
 
-    // 3. Grant EXP rewards with live bar feedback, squad EXP sharing & level-up checks
+    // 3. Grant EXP rewards with live bar feedback, squad EXP sharing & level-up checks (disabled in grounded drama)
     let latestPlayer = { ...(playerRef.current || player) };
-    if (expRewardToApply > 0) {
+    if (currentStory.id !== "ash-and-velvet" && expRewardToApply > 0) {
       triggerExpFeedback(expRewardToApply, `Quest Cleared: ${targetQuest.title}`);
       const { updatedPlayer, levelsGained, newLevel } = applyExpProgression(latestPlayer, expRewardToApply);
       latestPlayer = updatedPlayer;
@@ -9587,7 +9675,7 @@ export default function VisualNovelGame() {
     }
 
     // 4. Grant Stat Points
-    if (statRewardToApply > 0) {
+    if (currentStory.id !== "ash-and-velvet" && statRewardToApply > 0) {
       setStatPoints((prev) => prev + statRewardToApply);
     }
 
@@ -9678,8 +9766,11 @@ export default function VisualNovelGame() {
       pushNotification({
         id: `manual_breakthrough_${Date.now()}`,
         type: "quest_completed",
-        title: "HEART RESONANCE BREAKTHROUGH",
-        subtitle: `${canonicalName}'s emotional barrier shattered! Affection cap raised to ${nextCap}%.`,
+        title:
+          currentStory.id === "ash-and-velvet"
+            ? "EMOTIONAL BREAKTHROUGH"
+            : "HEART RESONANCE BREAKTHROUGH",
+        subtitle: `${canonicalName}'s emotional guard softened! Affection cap raised to ${nextCap}%.`,
         difficulty: targetQuest.difficulty,
       });
     } else {
@@ -9697,7 +9788,10 @@ export default function VisualNovelGame() {
           currentStory.id === "ash-and-velvet"
             ? "GOAL COMPLETED & CASH EARNED"
             : "SCENARIO CLEARANCE CLAIMED",
-        subtitle: `${targetQuest.title} completed. +${expRewardToApply} EXP${statRewardToApply > 0 ? ` • +${statRewardToApply} Stat Points` : ""}${rewardCurrencyText}.`,
+        subtitle:
+          currentStory.id === "ash-and-velvet"
+            ? `${targetQuest.title} completed${rewardCurrencyText}.`
+            : `${targetQuest.title} completed. +${expRewardToApply} EXP${statRewardToApply > 0 ? ` • +${statRewardToApply} Stat Points` : ""}${rewardCurrencyText}.`,
         difficulty: targetQuest.difficulty,
       });
     }
@@ -12860,40 +12954,57 @@ export default function VisualNovelGame() {
                 )}
               </div>
 
-              <div className="flex flex-col justify-center gap-0.5">
-                <div className="flex items-center gap-1.5 text-[9px] font-mono font-bold leading-none">
-                  <span className="text-rose-400 flex items-center gap-0.5">
-                    <Heart className="w-2.5 h-2.5 fill-rose-500" />
-                    {player.stats.hp}
-                  </span>
-                  <span className="text-sky-400 flex items-center gap-0.5">
-                    <Zap className="w-2.5 h-2.5 fill-sky-500" />
-                    {player.stats.mp}
-                  </span>
-                  {currentStory.id === "port-solaris" && (
-                    <span className="text-amber-300 px-1 rounded bg-amber-500/20 border border-amber-500/40 text-[8px]">
-                      {player.matriculationRank ?? 0}★
+              {currentStory.id === "ash-and-velvet" ? (
+                (() => {
+                  const avMob =
+                    player.ashVelvetState ||
+                    createInitialAshVelvetState(
+                      currentStory.startingNodes?.[selectedPrologue]?.id,
+                      player.gold ?? 65
+                    );
+                  return (
+                    <div className="flex items-center gap-1.5 text-[9px] font-mono font-bold leading-none">
+                      <span className="text-sky-300">{avMob.composure}%</span>
+                      <span className="text-emerald-300">${avMob.cashUsd}</span>
+                    </div>
+                  );
+                })()
+              ) : (
+                <div className="flex flex-col justify-center gap-0.5">
+                  <div className="flex items-center gap-1.5 text-[9px] font-mono font-bold leading-none">
+                    <span className="text-rose-400 flex items-center gap-0.5">
+                      <Heart className="w-2.5 h-2.5 fill-rose-500" />
+                      {player.stats.hp}
                     </span>
-                  )}
-                  {currentStory.id === "sovereign-spire" && (
-                    <span className="text-amber-300 px-1 rounded bg-amber-500/20 border border-amber-500/40 text-[8px]">
-                      #{player.matriculationRank || 488}
+                    <span className="text-sky-400 flex items-center gap-0.5">
+                      <Zap className="w-2.5 h-2.5 fill-sky-500" />
+                      {player.stats.mp}
                     </span>
-                  )}
+                    {currentStory.id === "port-solaris" && (
+                      <span className="text-amber-300 px-1 rounded bg-amber-500/20 border border-amber-500/40 text-[8px]">
+                        {player.matriculationRank ?? 0}★
+                      </span>
+                    )}
+                    {currentStory.id === "sovereign-spire" && (
+                      <span className="text-amber-300 px-1 rounded bg-amber-500/20 border border-amber-500/40 text-[8px]">
+                        #{player.matriculationRank || 488}
+                      </span>
+                    )}
+                  </div>
+                  {/* Mini EXP progress track */}
+                  <div className="w-12 h-1 bg-zinc-900 rounded-full overflow-hidden border border-white/10 relative">
+                    <div
+                      className={`h-full transition-all duration-700 ${expFeedback
+                        ? "bg-gradient-to-r from-amber-400 to-yellow-300 shadow-[0_0_8px_rgba(245,158,11,0.8)]"
+                        : "bg-gradient-to-r from-amber-600 to-yellow-500"
+                        }`}
+                      style={{
+                        width: `${Math.max(0, Math.min(100, (player.stats.exp / Math.max(1, player.stats.maxExp)) * 100))}%`,
+                      }}
+                    />
+                  </div>
                 </div>
-                {/* Mini EXP progress track */}
-                <div className="w-12 h-1 bg-zinc-900 rounded-full overflow-hidden border border-white/10 relative">
-                  <div
-                    className={`h-full transition-all duration-700 ${expFeedback
-                      ? "bg-gradient-to-r from-amber-400 to-yellow-300 shadow-[0_0_8px_rgba(245,158,11,0.8)]"
-                      : "bg-gradient-to-r from-amber-600 to-yellow-500"
-                      }`}
-                    style={{
-                      width: `${Math.max(0, Math.min(100, (player.stats.exp / Math.max(1, player.stats.maxExp)) * 100))}%`,
-                    }}
-                  />
-                </div>
-              </div>
+              )}
             </button>
           </div>
 
@@ -12938,9 +13049,13 @@ export default function VisualNovelGame() {
                 ? "border-rose-500/60 text-rose-300 shadow-[0_0_12px_rgba(244,63,94,0.3)]"
                 : "border-white/10 text-zinc-300"
                 }`}
-              title="Open System Administrator Interface & Quests"
+              title={currentStory.id === "ash-and-velvet" ? "Open Personal Journal & Goals" : "Open System Administrator Interface & Quests"}
             >
-              <Terminal className="w-3.5 h-3.5 text-rose-400 animate-pulse" />
+              {currentStory.id === "ash-and-velvet" ? (
+                <Scroll className="w-3.5 h-3.5 text-amber-400" />
+              ) : (
+                <Terminal className="w-3.5 h-3.5 text-rose-400 animate-pulse" />
+              )}
               {/* Unclaimed Clearance Beacon */}
               {hasUnclaimedClearance && (
                 <span className="absolute -top-1 -right-1 flex h-2.5 w-2.5" title="Clearance Ready to Claim">
@@ -14256,11 +14371,15 @@ export default function VisualNovelGame() {
                           {loadingPhaseIdx === 0 &&
                             `Weaving ${gameState.speaker && gameState.speaker !== "Narrator" ? `${gameState.speaker}'s` : "world"} response in ${gameState.location}...`}
                           {loadingPhaseIdx === 1 &&
-                            `Evaluating ${player.name}'s ${player.race || "Human"} instincts & active stance...`}
+                            (currentStory.id === "ash-and-velvet"
+                              ? `Reading housemate chemistry, body language & unspoken tension...`
+                              : `Evaluating ${player.name}'s ${player.race || "Human"} instincts & active stance...`)}
                           {loadingPhaseIdx === 2 &&
                             `Consulting ${(player.pinnedMemories || []).length > 0 ? `${player.pinnedMemories!.length} Pinned Core Memories & ` : ""}Chronicle Canon...`}
                           {loadingPhaseIdx === 3 &&
-                            `Synthesizing multi-paragraph literary prose & tactical vectors...`}
+                            (currentStory.id === "ash-and-velvet"
+                              ? `Writing grounded graphic-novel dialogue & next moves...`
+                              : `Synthesizing multi-paragraph literary prose & tactical vectors...`)}
                         </span>
                       </div>
                       <span className="text-[10px] font-mono text-rose-400/80 uppercase tracking-wider shrink-0">
@@ -14897,6 +15016,7 @@ export default function VisualNovelGame() {
         onCompleteQuest={handleCompleteQuest}
         onToggleQuestObjective={handleToggleQuestObjective}
         onManualCompleteQuest={(questId) => handleCompleteQuest(questId, true)}
+        storyId={currentStory.id}
         currencyLabel={
           currentStory.id === "ash-and-velvet"
             ? "Cash"
@@ -15568,11 +15688,17 @@ export default function VisualNovelGame() {
                 </button>
                 <div>
                   <h2 className="text-lg font-bold text-white font-mono">{player.name}</h2>
-                  <p className="text-xs text-rose-400 font-mono">Level {player.level} {player.race ? `${player.race} • ` : ""}{player.role}</p>
+                  <p className="text-xs text-rose-400 font-mono">
+                    {currentStory.id === "ash-and-velvet"
+                      ? player.role || "Attic Room Tenant"
+                      : `Level ${player.level} ${player.race ? `${player.race} • ` : ""}${player.role}`}
+                  </p>
                   <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
-                    <span className="text-[10px] font-mono px-2 py-0.5 rounded-md bg-amber-500/10 border border-amber-500/30 text-amber-300 font-bold">
-                      Race: {player.race || "Human"}
-                    </span>
+                    {currentStory.id !== "ash-and-velvet" && (
+                      <span className="text-[10px] font-mono px-2 py-0.5 rounded-md bg-amber-500/10 border border-amber-500/30 text-amber-300 font-bold">
+                        Race: {player.race || "Human"}
+                      </span>
+                    )}
                     <span className="text-[10px] uppercase font-mono px-2 py-0.5 rounded-md bg-white/5 border border-white/10 text-zinc-300">
                       Tone: {getNarrationStyleBadge(narrationStyle || player.narrationStyle)}
                     </span>
@@ -15646,7 +15772,7 @@ export default function VisualNovelGame() {
                       ))}
                     </div>
                   )}
-                  {player.racialTraits && player.racialTraits.length > 0 && (
+                  {currentStory.id !== "ash-and-velvet" && player.racialTraits && player.racialTraits.length > 0 && (
                     <div className="flex flex-wrap items-center gap-1 mt-1.5">
                       <span className="text-[9px] font-mono text-zinc-500">Anatomy:</span>
                       {player.racialTraits.slice(0, 4).map((trait, tIdx) => (
@@ -15663,75 +15789,142 @@ export default function VisualNovelGame() {
               </button>
             </div>
 
-            <div className="space-y-3 bg-zinc-900/70 p-4 rounded-2xl border border-white/5">
-              <div>
-                <div className="flex justify-between text-xs font-mono mb-1 text-rose-300">
-                  <span>
-                    {currentStory.id === "port-solaris"
-                      ? "COMPOSURE / COOL (HP)"
-                      : "HEALTH (HP)"}
-                  </span>
-                  <span>{player.stats.hp} / {player.stats.maxHp}</span>
-                </div>
-                <div className="h-2 bg-zinc-800 rounded-full overflow-hidden">
-                  <div className="bg-rose-500 h-full transition-all" style={{ width: `${(player.stats.hp / player.stats.maxHp) * 100}%` }} />
-                </div>
-              </div>
-
-              <div>
-                <div className="flex justify-between text-xs font-mono mb-1 text-sky-300">
-                  <span>
-                    {currentStory.id === "port-solaris"
-                      ? "FLAIR / HYPE (MP)"
-                      : currentStory.id === "sovereign-spire"
-                        ? "AETHER RESONANCE (MP)"
-                        : "MANA (MP)"}
-                  </span>
-                  <span>{player.stats.mp} / {player.stats.maxMp}</span>
-                </div>
-                <div className="h-2 bg-zinc-800 rounded-full overflow-hidden">
-                  <div className="bg-sky-500 h-full transition-all" style={{ width: `${(player.stats.mp / player.stats.maxMp) * 100}%` }} />
-                </div>
-              </div>
-
-              <div className="space-y-1.5 p-3 rounded-xl bg-amber-950/20 border border-amber-500/20 relative overflow-hidden">
-                <div className="flex justify-between items-center text-xs font-mono text-amber-300">
-                  <span className="flex items-center gap-1.5 font-bold">
-                    <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-                    EXPERIENCE (EXP)
-                  </span>
-                  <div className="flex items-center gap-2">
-                    {expFeedback && (
-                      <span className="text-[11px] font-mono font-bold text-amber-300 animate-bounce bg-amber-500/30 px-2 py-0.5 rounded-full border border-amber-400/50 shadow-[0_0_10px_rgba(245,158,11,0.6)]">
-                        +{expFeedback.amount} EXP{expFeedback.reason ? ` • ${expFeedback.reason}` : ""}
+            {currentStory.id === "ash-and-velvet" ? (
+              (() => {
+                const avSheet =
+                  player.ashVelvetState ||
+                  createInitialAshVelvetState(
+                    currentStory.startingNodes?.[selectedPrologue]?.id,
+                    player.gold ?? 65
+                  );
+                const viceBadge = getViceLabel(avSheet.viceLevel);
+                const rentDaysLeft = Math.max(0, avSheet.rentDueDay - avSheet.day);
+                return (
+                  <div className="space-y-3 bg-[#15141E] p-4 border-2 border-[#07070A] shadow-[4px_4px_0_#07070A]">
+                    <div className="flex items-center justify-between border-b border-white/10 pb-2 text-[11px] font-mono">
+                      <span className="font-black uppercase tracking-wider text-amber-300">
+                        412 Maplewood • Day {avSheet.day}
                       </span>
-                    )}
-                    <span className="font-mono text-amber-200">
-                      {player.stats.exp} / {player.stats.maxExp} ({Math.round((player.stats.exp / Math.max(1, player.stats.maxExp)) * 100)}%)
+                      <span className="text-zinc-300 font-bold">{avSheet.clockLabel}</span>
+                    </div>
+
+                    <div>
+                      <div className="flex justify-between text-xs font-mono mb-1 text-sky-300">
+                        <span className="font-bold">EMOTIONAL COMPOSURE</span>
+                        <span>{avSheet.composure}%</span>
+                      </div>
+                      <div className="h-2 bg-zinc-900 overflow-hidden border border-white/10">
+                        <div
+                          className="bg-sky-500 h-full transition-all"
+                          style={{ width: `${Math.max(0, Math.min(100, avSheet.composure))}%` }}
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="flex justify-between items-center text-xs font-mono mb-1 text-fuchsia-300">
+                        <span className="font-bold">VICE / INTOXICATION</span>
+                        <span className={`text-[10px] px-2 py-0.5 border font-black uppercase ${viceBadge.toneClass}`}>
+                          {viceBadge.label} ({avSheet.viceLevel}%)
+                        </span>
+                      </div>
+                      <div className="h-2 bg-zinc-900 overflow-hidden border border-white/10">
+                        <div
+                          className="bg-fuchsia-500 h-full transition-all"
+                          style={{ width: `${Math.max(0, Math.min(100, avSheet.viceLevel))}%` }}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 pt-1 text-xs font-mono">
+                      <div className="p-2.5 bg-[#0E0D14] border border-white/10">
+                        <span className="text-[10px] text-zinc-400 uppercase block">Cash on Hand</span>
+                        <span className="text-emerald-300 font-black text-sm">${avSheet.cashUsd}</span>
+                      </div>
+                      <div className="p-2.5 bg-[#0E0D14] border border-white/10">
+                        <span className="text-[10px] text-zinc-400 uppercase block">
+                          Attic Rent ({rentDaysLeft}d)
+                        </span>
+                        <span className="text-amber-300 font-black text-sm">
+                          ${avSheet.rentAmountUsd}{" "}
+                          <span className="text-[10px] text-zinc-500 font-normal">Day {avSheet.rentDueDay}</span>
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()
+            ) : (
+              <div className="space-y-3 bg-zinc-900/70 p-4 rounded-2xl border border-white/5">
+                <div>
+                  <div className="flex justify-between text-xs font-mono mb-1 text-rose-300">
+                    <span>
+                      {currentStory.id === "port-solaris"
+                        ? "COMPOSURE / COOL (HP)"
+                        : "HEALTH (HP)"}
                     </span>
+                    <span>{player.stats.hp} / {player.stats.maxHp}</span>
+                  </div>
+                  <div className="h-2 bg-zinc-800 rounded-full overflow-hidden">
+                    <div className="bg-rose-500 h-full transition-all" style={{ width: `${(player.stats.hp / player.stats.maxHp) * 100}%` }} />
                   </div>
                 </div>
-                <div className="h-2.5 bg-zinc-900 rounded-full overflow-hidden border border-white/10 relative shadow-inner">
-                  <div
-                    className={`h-full transition-all duration-1000 ease-out relative ${expFeedback
-                      ? "bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-300 shadow-[0_0_14px_rgba(245,158,11,0.9)] animate-pulse"
-                      : "bg-gradient-to-r from-amber-600 via-amber-500 to-yellow-400"
-                      }`}
-                    style={{
-                      width: `${Math.max(
-                        0,
-                        Math.min(100, (player.stats.exp / Math.max(1, player.stats.maxExp)) * 100)
-                      )}%`,
-                    }}
-                  >
-                    {/* Glowing Leading Edge Spark Indicator - only rendered during active EXP gain */}
-                    {expFeedback && (
-                      <div className="absolute right-0 top-0 bottom-0 w-1.5 bg-white shadow-[0_0_8px_#fbbf24] rounded-full animate-pulse" />
-                    )}
+
+                <div>
+                  <div className="flex justify-between text-xs font-mono mb-1 text-sky-300">
+                    <span>
+                      {currentStory.id === "port-solaris"
+                        ? "FLAIR / HYPE (MP)"
+                        : currentStory.id === "sovereign-spire"
+                          ? "AETHER RESONANCE (MP)"
+                          : "MANA (MP)"}
+                    </span>
+                    <span>{player.stats.mp} / {player.stats.maxMp}</span>
+                  </div>
+                  <div className="h-2 bg-zinc-800 rounded-full overflow-hidden">
+                    <div className="bg-sky-500 h-full transition-all" style={{ width: `${(player.stats.mp / player.stats.maxMp) * 100}%` }} />
+                  </div>
+                </div>
+
+                <div className="space-y-1.5 p-3 rounded-xl bg-amber-950/20 border border-amber-500/20 relative overflow-hidden">
+                  <div className="flex justify-between items-center text-xs font-mono text-amber-300">
+                    <span className="flex items-center gap-1.5 font-bold">
+                      <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+                      EXPERIENCE (EXP)
+                    </span>
+                    <div className="flex items-center gap-2">
+                      {expFeedback && (
+                        <span className="text-[11px] font-mono font-bold text-amber-300 animate-bounce bg-amber-500/30 px-2 py-0.5 rounded-full border border-amber-400/50 shadow-[0_0_10px_rgba(245,158,11,0.6)]">
+                          +{expFeedback.amount} EXP{expFeedback.reason ? ` • ${expFeedback.reason}` : ""}
+                        </span>
+                      )}
+                      <span className="font-mono text-amber-200">
+                        {player.stats.exp} / {player.stats.maxExp} ({Math.round((player.stats.exp / Math.max(1, player.stats.maxExp)) * 100)}%)
+                      </span>
+                    </div>
+                  </div>
+                  <div className="h-2.5 bg-zinc-900 rounded-full overflow-hidden border border-white/10 relative shadow-inner">
+                    <div
+                      className={`h-full transition-all duration-1000 ease-out relative ${expFeedback
+                        ? "bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-300 shadow-[0_0_14px_rgba(245,158,11,0.9)] animate-pulse"
+                        : "bg-gradient-to-r from-amber-600 via-amber-500 to-yellow-400"
+                        }`}
+                      style={{
+                        width: `${Math.max(
+                          0,
+                          Math.min(100, (player.stats.exp / Math.max(1, player.stats.maxExp)) * 100)
+                        )}%`,
+                      }}
+                    >
+                      {/* Glowing Leading Edge Spark Indicator - only rendered during active EXP gain */}
+                      {expFeedback && (
+                        <div className="absolute right-0 top-0 bottom-0 w-1.5 bg-white shadow-[0_0_8px_#fbbf24] rounded-full animate-pulse" />
+                      )}
+                    </div>
                   </div>
                 </div>
               </div>
-            </div>
+            )}
 
             {(currentStory.id === "port-solaris" || currentStory.id === "sovereign-spire") && (
               <div className="p-3.5 rounded-2xl bg-zinc-900/80 border border-amber-500/25 space-y-2">
@@ -15783,49 +15976,67 @@ export default function VisualNovelGame() {
 
             <div>
               <div className="flex items-center justify-between mb-2">
-                <h3 className="text-xs font-mono uppercase text-zinc-400">Attributes</h3>
-                {(player.unspentStatPoints || 0) > 0 && (
+                <h3 className="text-xs font-mono uppercase text-zinc-400">
+                  {currentStory.id === "ash-and-velvet" ? "Personal Edge" : "Attributes"}
+                </h3>
+                {currentStory.id !== "ash-and-velvet" && (player.unspentStatPoints || 0) > 0 && (
                   <span className="text-[10px] font-mono font-bold text-amber-300 bg-amber-500/15 border border-amber-500/40 px-2 py-0.5 rounded-lg animate-pulse">
                     +{player.unspentStatPoints} Unspent Stat Points
                   </span>
                 )}
               </div>
               <div className="grid grid-cols-3 gap-2">
-                {(["str", "dex", "int"] as const).map((statKey) => (
-                  <div
-                    key={statKey}
-                    className="bg-zinc-900 border border-white/5 p-2.5 rounded-xl text-center relative flex flex-col items-center justify-center"
-                  >
-                    <p className="text-[10px] text-zinc-400 font-mono uppercase">{statKey}</p>
-                    <p className="text-base font-bold text-white">{player.stats[statKey]}</p>
-                    {(player.unspentStatPoints || 0) > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => handleAllocateLevelStat(statKey)}
-                        className="mt-1.5 inline-flex items-center gap-0.5 px-2 py-0.5 rounded-md bg-amber-500/20 hover:bg-amber-500/40 border border-amber-400/50 text-amber-200 text-[10px] font-mono font-bold transition-all cursor-pointer"
-                        title={`Allocate +1 ${statKey.toUpperCase()}`}
-                      >
-                        <Plus className="w-2.5 h-2.5" />1
-                      </button>
-                    )}
-                  </div>
-                ))}
+                {(["str", "dex", "int"] as const).map((statKey) => {
+                  const avStatLabel =
+                    statKey === "str" ? "Grit" : statKey === "dex" ? "Poise" : "Intuition";
+                  return (
+                    <div
+                      key={statKey}
+                      className="bg-zinc-900 border border-white/5 p-2.5 rounded-xl text-center relative flex flex-col items-center justify-center"
+                    >
+                      <p className="text-[10px] text-zinc-400 font-mono uppercase">
+                        {currentStory.id === "ash-and-velvet" ? avStatLabel : statKey}
+                      </p>
+                      <p className="text-base font-bold text-white">{player.stats[statKey]}</p>
+                      {currentStory.id !== "ash-and-velvet" && (player.unspentStatPoints || 0) > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => handleAllocateLevelStat(statKey)}
+                          className="mt-1.5 inline-flex items-center gap-0.5 px-2 py-0.5 rounded-md bg-amber-500/20 hover:bg-amber-500/40 border border-amber-400/50 text-amber-200 text-[10px] font-mono font-bold transition-all cursor-pointer"
+                          title={`Allocate +1 ${statKey.toUpperCase()}`}
+                        >
+                          <Plus className="w-2.5 h-2.5" />1
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             </div>
 
             <div>
               <h3 className="text-xs font-mono uppercase text-zinc-400 mb-2">
-                {currentStory.id === "port-solaris"
+                {currentStory.id === "ash-and-velvet"
+                  ? "Everyday Carry & Outfit"
+                  : currentStory.id === "port-solaris"
                   ? "Equipped Flair Loadout & Keepsake"
                   : "Equipped Gear"}
               </h3>
               <div className="space-y-2 text-xs">
                 <div className="flex items-center gap-2 bg-zinc-900 p-2.5 rounded-xl border border-white/5">
-                  <Sword className="w-4 h-4 text-rose-400 shrink-0" />
+                  {currentStory.id === "ash-and-velvet" ? (
+                    <Compass className="w-4 h-4 text-amber-400 shrink-0" />
+                  ) : (
+                    <Sword className="w-4 h-4 text-rose-400 shrink-0" />
+                  )}
                   <div className="min-w-0">
                     <p className="text-zinc-200 font-semibold truncate">{player.gear.weapon}</p>
                     <p className="text-[10px] text-zinc-500 font-mono">
-                      {currentStory.id === "port-solaris" ? "Tool of the Trade" : "Main Weapon"}
+                      {currentStory.id === "ash-and-velvet"
+                        ? "Pocket Carry"
+                        : currentStory.id === "port-solaris"
+                        ? "Tool of the Trade"
+                        : "Main Weapon"}
                     </p>
                   </div>
                 </div>
@@ -15834,7 +16045,11 @@ export default function VisualNovelGame() {
                   <div className="min-w-0">
                     <p className="text-zinc-200 font-semibold truncate">{player.gear.armor}</p>
                     <p className="text-[10px] text-zinc-500 font-mono">
-                      {currentStory.id === "port-solaris" ? "Signature Attire" : "Armor"}
+                      {currentStory.id === "ash-and-velvet"
+                        ? "Everyday Outfit"
+                        : currentStory.id === "port-solaris"
+                        ? "Signature Attire"
+                        : "Armor"}
                     </p>
                   </div>
                 </div>
@@ -15843,7 +16058,9 @@ export default function VisualNovelGame() {
                   <div className="min-w-0">
                     <p className="text-zinc-200 font-semibold truncate">{player.gear.relic}</p>
                     <p className="text-[10px] text-zinc-500 font-mono">
-                      {currentStory.id === "port-solaris"
+                      {currentStory.id === "ash-and-velvet"
+                        ? "Personal Keepsake"
+                        : currentStory.id === "port-solaris"
                         ? "Personal Keepsake (Caught Red-Handed)"
                         : "Relic"}
                     </p>
@@ -15855,9 +16072,12 @@ export default function VisualNovelGame() {
             <div>
               <div className="flex items-center justify-between mb-2">
                 <h3 className="text-xs font-mono uppercase text-zinc-400 flex items-center gap-1.5">
-                  <Zap className="w-3.5 h-3.5 text-amber-400" /> Abilities & Talents
+                  <Zap className="w-3.5 h-3.5 text-amber-400" />{" "}
+                  {currentStory.id === "ash-and-velvet" ? "Social Instincts & Approach" : "Abilities & Talents"}
                 </h3>
-                <span className="text-[10px] font-mono text-zinc-500">{player.abilities.length} Mastered</span>
+                <span className="text-[10px] font-mono text-zinc-500">
+                  {player.abilities.length} {currentStory.id === "ash-and-velvet" ? "Active" : "Mastered"}
+                </span>
               </div>
               {player.abilities.length > 0 ? (
                 <div className="space-y-2">
@@ -15868,7 +16088,7 @@ export default function VisualNovelGame() {
                         key={i}
                         onClick={() => handleInspectAbility(abName)}
                         className="group bg-zinc-900/80 hover:bg-zinc-800/90 border border-white/5 hover:border-amber-500/30 p-2.5 rounded-xl transition-all cursor-pointer shadow-sm flex items-center justify-between gap-2 select-none"
-                        title="Click to view full ability description"
+                        title="Click to view full description"
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
                           <div className="w-8 h-8 rounded-lg bg-amber-950/40 border border-amber-500/30 flex items-center justify-center text-amber-400 shrink-0 group-hover:scale-105 transition-transform shadow-inner">
@@ -15879,28 +16099,30 @@ export default function VisualNovelGame() {
                               <p className="text-xs font-bold text-zinc-200 group-hover:text-amber-300 transition-colors truncate">
                                 {abName}
                               </p>
-                              {detail?.tier && (
+                              {currentStory.id !== "ash-and-velvet" && detail?.tier && (
                                 <span className="text-[9px] font-mono uppercase px-1.5 py-0.2 rounded bg-black/50 text-amber-300 border border-amber-500/20">
                                   {detail.tier}
                                 </span>
                               )}
                             </div>
                             <p className="text-[10px] text-zinc-400 font-sans line-clamp-1 mt-0.5">
-                              {detail?.description || "Click to inspect full ability mechanics..."}
+                              {detail?.description || "Click to inspect details..."}
                             </p>
                           </div>
                         </div>
-                        <div className="flex flex-col items-end shrink-0 text-[10px] font-mono text-zinc-500">
-                          <span className="text-sky-400 font-semibold">{detail?.cost || "10 MP"}</span>
-                          <span className="text-zinc-400">{detail?.type || "Active"}</span>
-                        </div>
+                        {currentStory.id !== "ash-and-velvet" && (
+                          <div className="flex flex-col items-end shrink-0 text-[10px] font-mono text-zinc-500">
+                            <span className="text-sky-400 font-semibold">{detail?.cost || "10 MP"}</span>
+                            <span className="text-zinc-400">{detail?.type || "Active"}</span>
+                          </div>
+                        )}
                       </div>
                     );
                   })}
                 </div>
               ) : (
                 <p className="text-xs text-zinc-500 italic bg-zinc-900/40 p-3 rounded-xl border border-white/5">
-                  No abilities unlocked yet.
+                  {currentStory.id === "ash-and-velvet" ? "No signature instincts selected." : "No abilities unlocked yet."}
                 </p>
               )}
             </div>
@@ -15908,7 +16130,8 @@ export default function VisualNovelGame() {
             <div>
               <div className="flex items-center justify-between mb-2">
                 <h3 className="text-xs font-mono uppercase text-zinc-400 flex items-center gap-1.5">
-                  <Package className="w-3.5 h-3.5 text-zinc-400" /> Bag & Loot
+                  <Package className="w-3.5 h-3.5 text-zinc-400" />{" "}
+                  {currentStory.id === "ash-and-velvet" ? "Personal Belongings" : "Bag & Loot"}
                 </h3>
                 <span className="text-[10px] font-mono text-zinc-500">{player.inventory.length} Items</span>
               </div>
@@ -15924,19 +16147,23 @@ export default function VisualNovelGame() {
                       cursed: "text-rose-400 border-rose-500/40 bg-rose-950/20",
                     };
 
-                    const style = rarityColors[item.rarity] || rarityColors.common;
-                    const canEquip = ["weapon", "armor", "relic"].includes(item.type);
+                    const style =
+                      currentStory.id === "ash-and-velvet"
+                        ? "text-zinc-200 border-white/10 bg-zinc-900/70"
+                        : rarityColors[item.rarity] || rarityColors.common;
+                    const canEquip =
+                      currentStory.id !== "ash-and-velvet" &&
+                      ["weapon", "armor", "relic"].includes(item.type);
 
                     return (
                       <div
                         key={item.id}
                         className={`p-2.5 rounded-2xl border flex items-start gap-3 transition-all ${style}`}
                       >
-                        {/* Square Loot Thumbnail */}
                         <div
                           onClick={() => handleInspectItem(item)}
                           className="w-12 h-12 rounded-xl overflow-hidden bg-black/60 border border-white/10 shrink-0 relative cursor-pointer group flex items-center justify-center shadow-inner"
-                          title="Click to inspect artifact"
+                          title="Click to inspect item"
                         >
                           {item.imageUrl ? (
                             <img
@@ -15958,12 +16185,14 @@ export default function VisualNovelGame() {
                             >
                               {item.name}
                             </span>
-                            <span className="text-[9px] font-mono uppercase px-1.5 py-0.5 rounded bg-black/50 text-zinc-400 shrink-0">
-                              {item.rarity}
-                            </span>
+                            {currentStory.id !== "ash-and-velvet" && (
+                              <span className="text-[9px] font-mono uppercase px-1.5 py-0.5 rounded bg-black/50 text-zinc-400 shrink-0">
+                                {item.rarity}
+                              </span>
+                            )}
                           </div>
                           <p className="text-[10px] text-zinc-400 leading-tight line-clamp-1 mt-0.5">{item.description}</p>
-                          {item.effect && (
+                          {currentStory.id !== "ash-and-velvet" && item.effect && (
                             <p className="text-[10px] font-mono text-amber-400/90 mt-0.5">✦ {item.effect}</p>
                           )}
                           <div className="flex items-center justify-between pt-1 mt-1 border-t border-white/5">
@@ -15990,11 +16219,13 @@ export default function VisualNovelGame() {
                   })}
                 </div>
               ) : (
-                <p className="text-xs text-zinc-500 italic">Inventory is currently empty.</p>
+                <p className="text-xs text-zinc-500 italic">
+                  {currentStory.id === "ash-and-velvet" ? "No extra personal items yet." : "Inventory is currently empty."}
+                </p>
               )}
             </div>
 
-            {/* Quick Access to Multiverse Codex */}
+            {/* Quick Access to Gallery / Codex */}
             <div className="pt-2">
               <button
                 type="button"
@@ -16002,7 +16233,7 @@ export default function VisualNovelGame() {
                 className="w-full py-2.5 rounded-2xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-300 font-mono text-xs flex items-center justify-center gap-2 cursor-pointer transition-all shadow-md"
               >
                 <BookOpen className="w-4 h-4 text-amber-400" />
-                <span>Open Multiverse Codex</span>
+                <span>{currentStory.id === "ash-and-velvet" ? "Open Saved CG Gallery" : "Open Multiverse Codex"}</span>
               </button>
             </div>
 

@@ -487,8 +487,8 @@ export function resolveCharacterCardBpm(
     typeof propLiveBpm === "number"
       ? propLiveBpm
       : dossier
-      ? Math.round(dossier.heartRateBpm + Math.max(0, compAffection - 20) * 0.35)
-      : 55;
+        ? Math.round(dossier.heartRateBpm + Math.max(0, compAffection - 20) * 0.35)
+        : 55;
   const resolvedBpm = Math.max(40, Math.min(ceiling, rawBpm));
   return {
     resolvedBpm,
@@ -759,14 +759,14 @@ export function CharacterCardModal({
 
   const avMeters = isAshVelvet
     ? resolveHeroineMeters({
-        name: companion.name,
-        affection: compAffection,
-        lust: (companion as any).lust,
-        sensitivity: (companion as any).sensitivity,
-        submission: (companion as any).submission,
-        trust: (companion as any).trust,
-        jealousy: (companion as any).jealousy,
-      })
+      name: companion.name,
+      affection: compAffection,
+      lust: (companion as any).lust,
+      sensitivity: (companion as any).sensitivity,
+      submission: (companion as any).submission,
+      trust: (companion as any).trust,
+      jealousy: (companion as any).jealousy,
+    })
     : null;
   const avRoomUnlocked = avMeters ? isBedroomKeyUnlocked(avMeters) : false;
   const avSecretUnlocked = avMeters ? isHeroineSecretUnlocked(companion.name, avMeters) : false;
@@ -778,11 +778,10 @@ export function CharacterCardModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className={`relative w-full max-w-4xl flex flex-col md:flex-row overflow-hidden max-h-[92dvh] animate-in zoom-in-95 duration-200 ${
-          isAshVelvet
+        className={`relative w-full max-w-4xl flex flex-col md:flex-row overflow-hidden max-h-[92dvh] animate-in zoom-in-95 duration-200 ${isAshVelvet
             ? "bg-[#161520] border-2 border-[#07070A] shadow-[8px_8px_0px_#07070A]"
             : "bg-zinc-950/95 border border-white/15 rounded-3xl shadow-2xl"
-        }`}
+          }`}
       >
         {/* CLOSE BUTTON */}
         <button
@@ -791,11 +790,10 @@ export function CharacterCardModal({
             soundEffects.playClick();
             onClose();
           }}
-          className={`absolute top-4 right-4 z-30 p-2 text-zinc-400 hover:text-white transition-all cursor-pointer ${
-            isAshVelvet
+          className={`absolute top-4 right-4 z-30 p-2 text-zinc-400 hover:text-white transition-all cursor-pointer ${isAshVelvet
               ? "bg-[#09090D] hover:bg-pink-600 border-2 border-[#07070A] shadow-[2px_2px_0px_#07070A]"
               : "rounded-full bg-black/60 hover:bg-white/10 border border-white/15 shadow-lg"
-          }`}
+            }`}
           title="Close Character Dossier (ESC)"
         >
           <X className="w-5 h-5" />
@@ -803,37 +801,35 @@ export function CharacterCardModal({
 
         {/* LEFT COLUMN: HERO VISUAL & LIVE TELEMETRY */}
         <div
-          className={`relative md:w-80 lg:w-96 shrink-0 flex flex-col items-center justify-end overflow-hidden p-4 min-h-[300px] md:min-h-[560px] ${
-            isAshVelvet
+          className={`relative md:w-80 lg:w-96 shrink-0 flex flex-col items-center justify-end overflow-hidden p-4 min-h-[300px] md:min-h-[560px] ${isAshVelvet
               ? "bg-gradient-to-b from-[#231F32] via-[#15141F] to-[#0A090F] border-b-2 md:border-b-0 md:border-r-2 border-[#07070A]"
               : "bg-gradient-to-b from-zinc-900/60 via-zinc-950/80 to-black/95 border-b md:border-b-0 md:border-r border-white/10"
-          }`}
+            }`}
         >
           {/* Ambient Faction / Blush Aura */}
           <div
-            className={`absolute -top-12 -left-12 w-64 h-64 rounded-full blur-3xl opacity-35 pointer-events-none transition-all duration-700 ${
-              isAshVelvet
+            className={`absolute -top-12 -left-12 w-64 h-64 rounded-full blur-3xl opacity-35 pointer-events-none transition-all duration-700 ${isAshVelvet
                 ? (avMeters?.sensitivity ?? 15) >= 65 || (avMeters?.lust ?? 0) >= 65
                   ? "bg-pink-500 animate-pulse"
                   : (avMeters?.affection ?? 15) >= 50
-                  ? "bg-rose-500"
-                  : "bg-amber-500"
+                    ? "bg-rose-500"
+                    : "bg-amber-500"
                 : isStarfall
-                ? compAffection >= 80
-                  ? "bg-rose-500 animate-pulse"
-                  : compAffection >= 50
-                  ? "bg-amber-500"
-                  : effectiveStarRank >= 5
-                  ? "bg-indigo-500"
-                  : "bg-cyan-500"
-                : resolvedBpm >= 96
-                ? "bg-rose-500 animate-pulse"
-                : resolvedBpm >= 83
-                ? "bg-pink-500"
-                : resolvedBpm >= 69
-                ? "bg-amber-500"
-                : "bg-cyan-500"
-            }`}
+                  ? compAffection >= 80
+                    ? "bg-rose-500 animate-pulse"
+                    : compAffection >= 50
+                      ? "bg-amber-500"
+                      : effectiveStarRank >= 5
+                        ? "bg-indigo-500"
+                        : "bg-cyan-500"
+                  : resolvedBpm >= 96
+                    ? "bg-rose-500 animate-pulse"
+                    : resolvedBpm >= 83
+                      ? "bg-pink-500"
+                      : resolvedBpm >= 69
+                        ? "bg-amber-500"
+                        : "bg-cyan-500"
+              }`}
           />
 
           {/* Full-Height Heroine Portrait */}
@@ -842,9 +838,8 @@ export function CharacterCardModal({
               key={portraitSrc}
               src={portraitSrc}
               alt={`${companion.name} (${avActiveWardrobe})`}
-              className={`w-full h-full object-contain object-bottom filter drop-shadow-[0_16px_32px_rgba(0,0,0,0.95)] transition-all duration-300 animate-in fade-in ${
-                isFallenHero ? "grayscale opacity-65" : ""
-              }`}
+              className={`w-full h-full object-contain object-bottom filter drop-shadow-[0_16px_32px_rgba(0,0,0,0.95)] transition-all duration-300 animate-in fade-in ${isFallenHero ? "grayscale opacity-65" : ""
+                }`}
               onError={(e) => {
                 e.currentTarget.onerror = null;
                 e.currentTarget.src = companion.baseImageUrl || "/characters/default.png";
@@ -882,9 +877,8 @@ export function CharacterCardModal({
                         {avDossier?.roomLabel || "House Room"}
                       </span>
                       <span
-                        className={`font-black truncate block ${
-                          avRoomUnlocked ? "text-amber-300" : "text-zinc-400"
-                        }`}
+                        className={`font-black truncate block ${avRoomUnlocked ? "text-amber-300" : "text-zinc-400"
+                          }`}
                       >
                         {avRoomUnlocked ? "Key Unlocked" : "Locked (50 Trust)"}
                       </span>
@@ -907,15 +901,14 @@ export function CharacterCardModal({
             ) : isStarfall ? (
               <>
                 <div
-                  className={`w-full py-1.5 px-3 rounded-2xl border text-center font-mono flex items-center justify-between gap-2 shadow-lg backdrop-blur-md transition-all ${
-                    isFallenHero
+                  className={`w-full py-1.5 px-3 rounded-2xl border text-center font-mono flex items-center justify-between gap-2 shadow-lg backdrop-blur-md transition-all ${isFallenHero
                       ? "bg-rose-950/90 border-rose-500/70 text-rose-200"
                       : effectiveStarRank >= 5
-                      ? "bg-amber-950/90 border-amber-400 text-amber-200"
-                      : effectiveStarRank >= 4
-                      ? "bg-purple-950/85 border-purple-400/70 text-purple-200"
-                      : "bg-indigo-950/80 border-indigo-400/50 text-indigo-200"
-                  }`}
+                        ? "bg-amber-950/90 border-amber-400 text-amber-200"
+                        : effectiveStarRank >= 4
+                          ? "bg-purple-950/85 border-purple-400/70 text-purple-200"
+                          : "bg-indigo-950/80 border-indigo-400/50 text-indigo-200"
+                    }`}
                 >
                   <div className="flex items-center gap-1.5">
                     {isFallenHero ? (
@@ -942,13 +935,12 @@ export function CharacterCardModal({
                         Roster Status
                       </span>
                       <span
-                        className={`font-bold truncate block ${
-                          isFallenHero
+                        className={`font-bold truncate block ${isFallenHero
                             ? "text-rose-300"
                             : effectiveHeroStatus === "DEPLOYED"
-                            ? "text-emerald-300"
-                            : "text-zinc-300"
-                        }`}
+                              ? "text-emerald-300"
+                              : "text-zinc-300"
+                          }`}
                       >
                         {effectiveHeroStatus}
                       </span>
@@ -973,15 +965,14 @@ export function CharacterCardModal({
               <>
                 {/* Live BPM Badge */}
                 <div
-                  className={`w-full py-1.5 px-3 rounded-2xl border text-center font-mono flex items-center justify-between gap-2 shadow-lg backdrop-blur-md transition-all ${
-                    resolvedBpm >= 96
+                  className={`w-full py-1.5 px-3 rounded-2xl border text-center font-mono flex items-center justify-between gap-2 shadow-lg backdrop-blur-md transition-all ${resolvedBpm >= 96
                       ? "bg-amber-950/90 border-amber-400 text-amber-200 animate-bounce"
                       : resolvedBpm >= 83
-                      ? "bg-pink-950/85 border-pink-400/70 text-pink-200 animate-pulse"
-                      : resolvedBpm >= 69
-                      ? "bg-amber-950/75 border-amber-500/50 text-amber-200"
-                      : "bg-cyan-950/70 border-cyan-500/40 text-cyan-200"
-                  }`}
+                        ? "bg-pink-950/85 border-pink-400/70 text-pink-200 animate-pulse"
+                        : resolvedBpm >= 69
+                          ? "bg-amber-950/75 border-amber-500/50 text-amber-200"
+                          : "bg-cyan-950/70 border-cyan-500/40 text-cyan-200"
+                    }`}
                 >
                   <div className="flex items-center gap-1.5">
                     <Heart className={`w-4 h-4 fill-current ${resolvedBpm >= 83 ? "animate-pulse" : ""}`} />
@@ -1023,9 +1014,8 @@ export function CharacterCardModal({
           <div className="shrink-0 border-b border-white/10 pb-3.5 pr-10">
             <div className="flex flex-wrap items-center gap-2">
               <h2
-                className={`text-xl sm:text-2xl font-black text-white font-mono tracking-tight ${
-                  isAshVelvet ? "italic uppercase" : ""
-                }`}
+                className={`text-xl sm:text-2xl font-black text-white font-mono tracking-tight ${isAshVelvet ? "italic uppercase" : ""
+                  }`}
               >
                 {companion.name}
               </h2>
@@ -1035,13 +1025,12 @@ export function CharacterCardModal({
                     412 Maplewood • {avDossier?.roomLabel || "Housemate"}
                   </span>
                   <span
-                    className={`text-[10px] font-mono font-black uppercase px-2.5 py-0.5 border-2 border-[#07070A] shadow-[2px_2px_0px_#07070A] ${
-                      resistanceProfile.guardTier === "IRONCLAD"
+                    className={`text-[10px] font-mono font-black uppercase px-2.5 py-0.5 border-2 border-[#07070A] shadow-[2px_2px_0px_#07070A] ${resistanceProfile.guardTier === "IRONCLAD"
                         ? "bg-purple-950 text-purple-200"
                         : resistanceProfile.guardTier === "SELECTIVE"
-                        ? "bg-pink-950 text-pink-200"
-                        : "bg-emerald-950 text-emerald-200"
-                    }`}
+                          ? "bg-pink-950 text-pink-200"
+                          : "bg-emerald-950 text-emerald-200"
+                      }`}
                   >
                     {resistanceProfile.badgeLabel}
                   </span>
@@ -1098,8 +1087,8 @@ export function CharacterCardModal({
                   label: isAshVelvet
                     ? "Wardrobe & Routine"
                     : isStarfall
-                    ? "Star Rank & Cap"
-                    : "Stray Anchor Role",
+                      ? "Star Rank & Cap"
+                      : "Stray Anchor Role",
                   icon: isAshVelvet ? (
                     <Shirt className="w-3.5 h-3.5 shrink-0" />
                   ) : isStarfall ? (
@@ -1126,16 +1115,14 @@ export function CharacterCardModal({
                   }}
                   className={
                     isAshVelvet
-                      ? `px-3 py-1.5 text-xs font-mono font-black uppercase inline-flex items-center gap-1.5 transition-all cursor-pointer shrink-0 whitespace-nowrap border-2 border-[#07070A] ${
-                          isSelected
-                            ? "bg-pink-600 text-white shadow-[3px_3px_0px_#07070A]"
-                            : "bg-[#100F17] text-zinc-400 hover:text-amber-300 hover:border-amber-400"
-                        }`
-                      : `px-3 py-1.5 rounded-xl text-xs font-mono font-bold inline-flex items-center gap-1.5 transition-all cursor-pointer shrink-0 whitespace-nowrap ${
-                          isSelected
-                            ? "bg-rose-500/20 border border-rose-400 text-rose-200 shadow-md"
-                            : "bg-white/5 border border-transparent text-zinc-400 hover:text-white hover:bg-white/10"
-                        }`
+                      ? `px-3 py-1.5 text-xs font-mono font-black uppercase inline-flex items-center gap-1.5 transition-all cursor-pointer shrink-0 whitespace-nowrap border-2 border-[#07070A] ${isSelected
+                        ? "bg-pink-600 text-white shadow-[3px_3px_0px_#07070A]"
+                        : "bg-[#100F17] text-zinc-400 hover:text-amber-300 hover:border-amber-400"
+                      }`
+                      : `px-3 py-1.5 rounded-xl text-xs font-mono font-bold inline-flex items-center gap-1.5 transition-all cursor-pointer shrink-0 whitespace-nowrap ${isSelected
+                        ? "bg-rose-500/20 border border-rose-400 text-rose-200 shadow-md"
+                        : "bg-white/5 border border-transparent text-zinc-400 hover:text-white hover:bg-white/10"
+                      }`
                   }
                 >
                   {tab.icon}
@@ -1209,11 +1196,10 @@ export function CharacterCardModal({
                           </span>
                           {avMeta && (
                             <span
-                              className={`px-2 py-0.5 border text-[10px] font-mono font-black uppercase ${
-                                roomUnlocked
+                              className={`px-2 py-0.5 border text-[10px] font-mono font-black uppercase ${roomUnlocked
                                   ? "bg-amber-500/20 border-amber-400 text-amber-200"
                                   : "bg-zinc-900 border-zinc-700 text-zinc-400"
-                              }`}
+                                }`}
                             >
                               {roomUnlocked ? `🔑 ${avMeta.roomLabel} Unlocked` : `🔒 ${avMeta.roomLabel} Locked`}
                             </span>
@@ -1324,143 +1310,141 @@ export function CharacterCardModal({
                 {/* Non-Ash & Velvet: Affection, Guard Tier & Dynamic Choice Sentiment */}
                 {!isAshVelvet && (
                   <>
-                <div className="p-3.5 rounded-2xl bg-zinc-900/70 border border-white/10 space-y-2.5">
-                  <div className="flex justify-between items-center gap-2 flex-wrap">
-                    <span className="text-zinc-300 font-bold flex items-center gap-1.5">
-                      <Heart className="w-4 h-4 text-rose-500 fill-rose-500" />
-                      Heart Resonance (Affection)
-                    </span>
-                    <div className="flex items-center gap-2">
-                      <span
-                        className={`text-[9px] px-2 py-0.5 rounded-full border font-bold uppercase tracking-wider ${
-                          resistanceProfile.guardTier === "IRONCLAD"
-                            ? "bg-amber-950/70 border-amber-400/50 text-amber-200"
-                            : resistanceProfile.guardTier === "SELECTIVE"
-                            ? "bg-purple-950/70 border-purple-400/50 text-purple-200"
-                            : "bg-emerald-950/70 border-emerald-400/50 text-emerald-200"
-                        }`}
-                      >
-                        {resistanceProfile.badgeLabel}
-                      </span>
-                      <span className="text-sm font-black text-rose-300 font-mono">
-                        {compAffection}%
-                      </span>
+                    <div className="p-3.5 rounded-2xl bg-zinc-900/70 border border-white/10 space-y-2.5">
+                      <div className="flex justify-between items-center gap-2 flex-wrap">
+                        <span className="text-zinc-300 font-bold flex items-center gap-1.5">
+                          <Heart className="w-4 h-4 text-rose-500 fill-rose-500" />
+                          Heart Resonance (Affection)
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <span
+                            className={`text-[9px] px-2 py-0.5 rounded-full border font-bold uppercase tracking-wider ${resistanceProfile.guardTier === "IRONCLAD"
+                                ? "bg-amber-950/70 border-amber-400/50 text-amber-200"
+                                : resistanceProfile.guardTier === "SELECTIVE"
+                                  ? "bg-purple-950/70 border-purple-400/50 text-purple-200"
+                                  : "bg-emerald-950/70 border-emerald-400/50 text-emerald-200"
+                              }`}
+                          >
+                            {resistanceProfile.badgeLabel}
+                          </span>
+                          <span className="text-sm font-black text-rose-300 font-mono">
+                            {compAffection}%
+                          </span>
+                        </div>
+                      </div>
+                      <div className="w-full h-2 bg-zinc-800 rounded-full overflow-hidden">
+                        <div
+                          className="h-full bg-gradient-to-r from-rose-500 via-pink-400 to-amber-300 transition-all duration-500 rounded-full"
+                          style={{ width: `${compAffection}%` }}
+                        />
+                      </div>
+                      {(resistanceProfile.guardTier === "IRONCLAD" || resistanceProfile.guardTier === "SELECTIVE") &&
+                        compAffection < resistanceProfile.guardedThreshold && (
+                          <div className="flex items-center justify-between gap-2 text-[10px] px-2.5 py-1.5 rounded-xl bg-black/40 border border-rose-500/20">
+                            <span className="text-rose-200/90 font-medium">
+                              ✦ Cracks in {PossPronoun} Armor:{" "}
+                              <strong className="text-rose-300">{companion.armorCrackCount || 0}</strong>
+                            </span>
+                            <span className="text-zinc-400 font-mono">
+                              Next Trust Breakthrough: {Math.round(((companion.trustProgress || 0) % 1) * 100)}%
+                            </span>
+                          </div>
+                        )}
+                      <div className="p-2.5 rounded-xl bg-black/35 border border-white/5 space-y-1">
+                        <span className="text-[9px] uppercase tracking-wider font-bold text-rose-300/90 block">
+                          Current Sentiment (Choice-Driven)
+                        </span>
+                        <p className="text-[11px] text-zinc-200 italic leading-relaxed">
+                          {getDynamicSentiment()}
+                        </p>
+                      </div>
+                      <p className="text-[10px] text-zinc-400 leading-relaxed">
+                        <strong className="text-zinc-300">
+                          {isStarfall ? `How to Earn ${PossPronoun} Trust:` : `How to Earn ${PossPronoun} Heart:`}
+                        </strong>{" "}
+                        {resistanceProfile.whatEarnsAffection}
+                      </p>
                     </div>
-                  </div>
-                  <div className="w-full h-2 bg-zinc-800 rounded-full overflow-hidden">
-                    <div
-                      className="h-full bg-gradient-to-r from-rose-500 via-pink-400 to-amber-300 transition-all duration-500 rounded-full"
-                      style={{ width: `${compAffection}%` }}
-                    />
-                  </div>
-                  {(resistanceProfile.guardTier === "IRONCLAD" || resistanceProfile.guardTier === "SELECTIVE") &&
-                    compAffection < resistanceProfile.guardedThreshold && (
-                      <div className="flex items-center justify-between gap-2 text-[10px] px-2.5 py-1.5 rounded-xl bg-black/40 border border-rose-500/20">
-                        <span className="text-rose-200/90 font-medium">
-                          ✦ Cracks in {PossPronoun} Armor:{" "}
-                          <strong className="text-rose-300">{companion.armorCrackCount || 0}</strong>
-                        </span>
-                        <span className="text-zinc-400 font-mono">
-                          Next Trust Breakthrough: {Math.round(((companion.trustProgress || 0) % 1) * 100)}%
-                        </span>
+
+                    {/* Squad Combat Level & Synced Experience */}
+                    {!isFallenHero && (
+                      <div className="p-3.5 rounded-2xl bg-zinc-900/70 border border-amber-500/20 space-y-2">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <span className="text-amber-200 font-bold flex items-center gap-1.5">
+                            <Sparkles className="w-4 h-4 text-amber-400 shrink-0" />
+                            Squad Combat Level • Lv.{effectiveRosterLevel}
+                            {isStarfall ? `/${effectiveStarCap}` : ""}
+                          </span>
+                          <span className="text-[10px] font-mono font-bold text-amber-300">
+                            {effectiveRosterLevel >= effectiveStarCap
+                              ? `MAX CAP (Lv.${effectiveStarCap})`
+                              : `${effectiveRosterExp} / ${effectiveRosterMaxExp} EXP`}
+                          </span>
+                        </div>
+                        <div className="w-full h-1.5 bg-zinc-800 rounded-full overflow-hidden">
+                          <div
+                            className="h-full bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-200 transition-all duration-500 rounded-full"
+                            style={{
+                              width: `${effectiveRosterLevel >= effectiveStarCap
+                                  ? 100
+                                  : Math.max(
+                                    0,
+                                    Math.min(
+                                      100,
+                                      (effectiveRosterExp / Math.max(1, effectiveRosterMaxExp)) * 100
+                                    )
+                                  )
+                                }%`,
+                            }}
+                          />
+                        </div>
+                        <p className="text-[10px] text-zinc-400 leading-relaxed">
+                          Earns synced EXP alongside you during active combat clashes, tactical breakthroughs, dungeon floor clears, and quest completions while deployed in your squad.
+                        </p>
                       </div>
                     )}
-                  <div className="p-2.5 rounded-xl bg-black/35 border border-white/5 space-y-1">
-                    <span className="text-[9px] uppercase tracking-wider font-bold text-rose-300/90 block">
-                      Current Sentiment (Choice-Driven)
-                    </span>
-                    <p className="text-[11px] text-zinc-200 italic leading-relaxed">
-                      {getDynamicSentiment()}
-                    </p>
-                  </div>
-                  <p className="text-[10px] text-zinc-400 leading-relaxed">
-                    <strong className="text-zinc-300">
-                      {isStarfall ? `How to Earn ${PossPronoun} Trust:` : `How to Earn ${PossPronoun} Heart:`}
-                    </strong>{" "}
-                    {resistanceProfile.whatEarnsAffection}
-                  </p>
-                </div>
 
-                {/* Squad Combat Level & Synced Experience */}
-                {!isFallenHero && (
-                  <div className="p-3.5 rounded-2xl bg-zinc-900/70 border border-amber-500/20 space-y-2">
-                    <div className="flex items-center justify-between gap-2 flex-wrap">
-                      <span className="text-amber-200 font-bold flex items-center gap-1.5">
-                        <Sparkles className="w-4 h-4 text-amber-400 shrink-0" />
-                        Squad Combat Level • Lv.{effectiveRosterLevel}
-                        {isStarfall ? `/${effectiveStarCap}` : ""}
-                      </span>
-                      <span className="text-[10px] font-mono font-bold text-amber-300">
-                        {effectiveRosterLevel >= effectiveStarCap
-                          ? `MAX CAP (Lv.${effectiveStarCap})`
-                          : `${effectiveRosterExp} / ${effectiveRosterMaxExp} EXP`}
-                      </span>
-                    </div>
-                    <div className="w-full h-1.5 bg-zinc-800 rounded-full overflow-hidden">
-                      <div
-                        className="h-full bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-200 transition-all duration-500 rounded-full"
-                        style={{
-                          width: `${
-                            effectiveRosterLevel >= effectiveStarCap
-                              ? 100
-                              : Math.max(
-                                  0,
-                                  Math.min(
-                                    100,
-                                    (effectiveRosterExp / Math.max(1, effectiveRosterMaxExp)) * 100
-                                  )
-                                )
-                          }%`,
-                        }}
-                      />
-                    </div>
-                    <p className="text-[10px] text-zinc-400 leading-relaxed">
-                      Earns synced EXP alongside you during active combat clashes, tactical breakthroughs, dungeon floor clears, and quest completions while deployed in your squad.
-                    </p>
-                  </div>
-                )}
+                    {isFallenHero && (
+                      <div className="p-3.5 rounded-2xl bg-rose-950/60 border border-rose-500/50 space-y-1.5">
+                        <div className="flex items-center gap-2 text-rose-200 font-bold">
+                          <Skull className="w-4 h-4 text-rose-400 shrink-0" />
+                          <span>
+                            Memorial Record — Permanently Fallen on Floor {fallenFloor || "?"}
+                          </span>
+                        </div>
+                        <p className="text-rose-200/85 text-[11px] leading-relaxed">
+                          {fallenCause ||
+                            "Shattered into Star Ash in the Starfall Labyrinth. Per Covenant VI, fallen heroes never return."}
+                        </p>
+                      </div>
+                    )}
 
-                {isFallenHero && (
-                  <div className="p-3.5 rounded-2xl bg-rose-950/60 border border-rose-500/50 space-y-1.5">
-                    <div className="flex items-center gap-2 text-rose-200 font-bold">
-                      <Skull className="w-4 h-4 text-rose-400 shrink-0" />
-                      <span>
-                        Memorial Record — Permanently Fallen on Floor {fallenFloor || "?"}
-                      </span>
-                    </div>
-                    <p className="text-rose-200/85 text-[11px] leading-relaxed">
-                      {fallenCause ||
-                        "Shattered into Star Ash in the Starfall Labyrinth. Per Covenant VI, fallen heroes never return."}
-                    </p>
-                  </div>
-                )}
+                    {/* Dyad Passive Ability Card */}
+                    {(dossier || starfallDossier) && (
+                      <div className="p-3.5 rounded-2xl bg-gradient-to-r from-amber-950/40 via-zinc-900/60 to-zinc-900/80 border border-amber-500/30 space-y-1.5">
+                        <div className="flex items-center gap-2">
+                          <Crown className="w-4 h-4 text-amber-400 shrink-0" />
+                          <span className="font-bold text-amber-200 uppercase tracking-wide">
+                            Dyad Passive: {(starfallDossier || dossier)?.dyadPassiveName}
+                          </span>
+                        </div>
+                        <p className="text-zinc-300 text-[11px] leading-relaxed">
+                          {(starfallDossier || dossier)?.dyadPassiveDescription}
+                        </p>
+                      </div>
+                    )}
 
-                {/* Dyad Passive Ability Card */}
-                {(dossier || starfallDossier) && (
-                  <div className="p-3.5 rounded-2xl bg-gradient-to-r from-amber-950/40 via-zinc-900/60 to-zinc-900/80 border border-amber-500/30 space-y-1.5">
-                    <div className="flex items-center gap-2">
-                      <Crown className="w-4 h-4 text-amber-400 shrink-0" />
-                      <span className="font-bold text-amber-200 uppercase tracking-wide">
-                        Dyad Passive: {(starfallDossier || dossier)?.dyadPassiveName}
-                      </span>
-                    </div>
-                    <p className="text-zinc-300 text-[11px] leading-relaxed">
-                      {(starfallDossier || dossier)?.dyadPassiveDescription}
-                    </p>
-                  </div>
-                )}
-
-                {/* Conflict & Arc Premise */}
-                {(dossier || starfallDossier) && (
-                  <div className="p-3.5 rounded-2xl bg-zinc-900/60 border border-white/10 space-y-1.5">
-                    <span className="text-zinc-400 uppercase text-[10px] tracking-wider block font-bold">
-                      {isStarfall ? "Act I Labyrinth Arc & Survival Conflict" : "Act I Island Arc & Conflict"}
-                    </span>
-                    <p className="text-zinc-300 text-[11px] leading-relaxed">
-                      {(starfallDossier || dossier)?.actOneConflict}
-                    </p>
-                  </div>
-                )}
+                    {/* Conflict & Arc Premise */}
+                    {(dossier || starfallDossier) && (
+                      <div className="p-3.5 rounded-2xl bg-zinc-900/60 border border-white/10 space-y-1.5">
+                        <span className="text-zinc-400 uppercase text-[10px] tracking-wider block font-bold">
+                          {isStarfall ? "Act I Labyrinth Arc & Survival Conflict" : "Act I Island Arc & Conflict"}
+                        </span>
+                        <p className="text-zinc-300 text-[11px] leading-relaxed">
+                          {(starfallDossier || dossier)?.actOneConflict}
+                        </p>
+                      </div>
+                    )}
                   </>
                 )}
 
@@ -1472,22 +1456,20 @@ export function CharacterCardModal({
                   </span>
                   <div className="grid grid-cols-3 gap-2 text-[10px]">
                     <div
-                      className={`p-2 rounded-xl border text-center ${
-                        npcKnowledge?.knowsName
+                      className={`p-2 rounded-xl border text-center ${npcKnowledge?.knowsName
                           ? "bg-emerald-950/60 border-emerald-500/50 text-emerald-200"
                           : "bg-zinc-900 border-white/5 text-zinc-500"
-                      }`}
+                        }`}
                     >
                       <span className="font-bold block">True Name</span>
                       <span>{npcKnowledge?.knowsName ? "Disclosed" : "Unmet / Hidden"}</span>
                     </div>
 
                     <div
-                      className={`p-2 rounded-xl border text-center ${
-                        npcKnowledge?.knowsClass
+                      className={`p-2 rounded-xl border text-center ${npcKnowledge?.knowsClass
                           ? "bg-emerald-950/60 border-emerald-500/50 text-emerald-200"
                           : "bg-zinc-900 border-white/5 text-zinc-500"
-                      }`}
+                        }`}
                     >
                       <span className="font-bold block">
                         {isStarfall ? "Combat Class" : isAshVelvet ? "Your Vibe" : "Conduit Flair"}
@@ -1496,11 +1478,10 @@ export function CharacterCardModal({
                     </div>
 
                     <div
-                      className={`p-2 rounded-xl border text-center ${
-                        npcKnowledge?.knowsOrigin
+                      className={`p-2 rounded-xl border text-center ${npcKnowledge?.knowsOrigin
                           ? "bg-purple-950/60 border-purple-500/50 text-purple-200"
                           : "bg-zinc-900 border-white/5 text-zinc-500"
-                      }`}
+                        }`}
                     >
                       <span className="font-bold block">
                         {isStarfall ? "Ex-Ranker Origin" : isAshVelvet ? "Your Past" : "Origin Truth"}
@@ -1576,13 +1557,12 @@ export function CharacterCardModal({
                               ✦ {kink.name}
                             </span>
                             <span
-                              className={`text-[9px] font-mono font-black uppercase px-2 py-0.5 border ${
-                                kink.intensity === "Core Fetish"
+                              className={`text-[9px] font-mono font-black uppercase px-2 py-0.5 border ${kink.intensity === "Core Fetish"
                                   ? "bg-pink-600/30 border-pink-400 text-pink-200"
                                   : kink.intensity === "Secret Craving"
-                                  ? "bg-purple-950/80 border-purple-400/70 text-purple-200"
-                                  : "bg-amber-950/80 border-amber-400/70 text-amber-200"
-                              }`}
+                                    ? "bg-purple-950/80 border-purple-400/70 text-purple-200"
+                                    : "bg-amber-950/80 border-amber-400/70 text-amber-200"
+                                }`}
                             >
                               {kink.intensity}
                             </span>
@@ -1688,13 +1668,13 @@ export function CharacterCardModal({
                         : starfallDossier?.values) ||
                         (isAshVelvet
                           ? avDossier?.preferredPersonalities || [
-                              "Late-Night Honesty",
-                              "Steady Confidence",
-                              "Unflinching Eye Contact",
-                            ]
+                            "Late-Night Honesty",
+                            "Steady Confidence",
+                            "Unflinching Eye Contact",
+                          ]
                           : isStarfall
-                          ? ["Tactical Competence", "Squad Survival", "Honest Command"]
-                          : ["Honesty", "Warm Comfort Food", "Island Loyalty"])
+                            ? ["Tactical Competence", "Squad Survival", "Honest Command"]
+                            : ["Honesty", "Warm Comfort Food", "Island Loyalty"])
                       ).map((v, i) => (
                         <span
                           key={i}
@@ -1723,8 +1703,8 @@ export function CharacterCardModal({
                         (isAshVelvet
                           ? ["Rushing Without Chemistry", "Fake Flattery", "Breaking House Trust"]
                           : isStarfall
-                          ? ["Reckless Command Seals", "Sacrificial Bait Orders", "Betrayal"]
-                          : ["Arrogance", "Unearned Privilege", "Sloppy Recipes"])
+                            ? ["Reckless Command Seals", "Sacrificial Bait Orders", "Betrayal"]
+                            : ["Arrogance", "Unearned Privilege", "Sloppy Recipes"])
                       ).map((d, i) => (
                         <span
                           key={i}
@@ -1740,9 +1720,8 @@ export function CharacterCardModal({
                 {/* DEEPEST SECRET / VULNERABILITY (GATED) */}
                 {isAshVelvet && avDossier ? (
                   <div
-                    className={`p-4 border-2 border-[#07070A] shadow-[4px_4px_0_#07070A] transition-all ${
-                      avSecretUnlocked ? "bg-rose-950/45" : "bg-[#15141E]"
-                    }`}
+                    className={`p-4 border-2 border-[#07070A] shadow-[4px_4px_0_#07070A] transition-all ${avSecretUnlocked ? "bg-rose-950/45" : "bg-[#15141E]"
+                      }`}
                   >
                     <div className="flex items-center justify-between mb-2">
                       <span className="font-black flex items-center gap-1.5 text-amber-300 uppercase tracking-wide">
@@ -1772,11 +1751,10 @@ export function CharacterCardModal({
                   </div>
                 ) : (
                   <div
-                    className={`p-4 rounded-2xl border transition-all ${
-                      isSecretUnlocked
+                    className={`p-4 rounded-2xl border transition-all ${isSecretUnlocked
                         ? "bg-gradient-to-r from-rose-950/60 via-purple-950/50 to-zinc-900/80 border-rose-500/40"
                         : "bg-zinc-900/50 border-white/10"
-                    }`}
+                      }`}
                   >
                     <div className="flex items-center justify-between mb-2">
                       <span className="font-bold flex items-center gap-1.5 text-rose-200 uppercase tracking-wide">
@@ -1859,13 +1837,12 @@ export function CharacterCardModal({
                                   soundEffects.playClick();
                                   onSelectWardrobe(companion.name, wKey);
                                 }}
-                                className={`p-2 text-left border-2 border-[#07070A] text-[10px] font-mono font-black uppercase transition-all cursor-pointer flex items-center justify-between gap-1 ${
-                                  isSelected
+                                className={`p-2 text-left border-2 border-[#07070A] text-[10px] font-mono font-black uppercase transition-all cursor-pointer flex items-center justify-between gap-1 ${isSelected
                                     ? "bg-pink-600 text-white shadow-[3px_3px_0_#07070A]"
                                     : isNsfw
-                                    ? "bg-rose-950/60 text-rose-200 hover:border-pink-400"
-                                    : "bg-[#0E0D14] text-zinc-300 hover:border-amber-400 hover:text-amber-200"
-                                }`}
+                                      ? "bg-rose-950/60 text-rose-200 hover:border-pink-400"
+                                      : "bg-[#0E0D14] text-zinc-300 hover:border-amber-400 hover:text-amber-200"
+                                  }`}
                               >
                                 <span className="truncate">{String(wLabel)}</span>
                                 {isNsfw && <Flame className="w-3 h-3 text-pink-400 shrink-0" />}
@@ -1909,17 +1886,15 @@ export function CharacterCardModal({
                               return (
                                 <div
                                   key={`${win.startMinute}_${wIdx}`}
-                                  className={`px-3 py-2 border flex flex-col gap-0.5 text-[11px] font-mono transition-colors ${
-                                    isNow
+                                  className={`px-3 py-2 border flex flex-col gap-0.5 text-[11px] font-mono transition-colors ${isNow
                                       ? "bg-amber-500/15 border-amber-400 shadow-[2px_2px_0_#07070A]"
                                       : "bg-[#0E0D14] border-white/10"
-                                  }`}
+                                    }`}
                                 >
                                   <div className="flex items-center justify-between gap-2">
                                     <span
-                                      className={`font-black uppercase flex items-center gap-1.5 ${
-                                        isNow ? "text-amber-200" : "text-amber-400/90"
-                                      }`}
+                                      className={`font-black uppercase flex items-center gap-1.5 ${isNow ? "text-amber-200" : "text-amber-400/90"
+                                        }`}
                                     >
                                       {isNow && (
                                         <span className="px-1.5 py-0.2 bg-emerald-500 text-[#09090D] text-[9px] font-black uppercase">
@@ -1965,8 +1940,8 @@ export function CharacterCardModal({
                       const sens = avMeters.sensitivity ?? 15;
                       const baseReceptive = Math.round(
                         Math.max(avMeters.lust, sens) +
-                          avMeters.affection * 0.35 +
-                          avMeters.trust * 0.25
+                        avMeters.affection * 0.35 +
+                        avMeters.trust * 0.25
                       );
                       const tiers = [
                         { label: "Tier 1: Gaze & Shameless Tease", req: 0 },
@@ -1990,11 +1965,10 @@ export function CharacterCardModal({
                               return (
                                 <div
                                   key={t.label}
-                                  className={`p-2 border text-[10px] font-mono flex items-center justify-between gap-1.5 ${
-                                    ready
+                                  className={`p-2 border text-[10px] font-mono flex items-center justify-between gap-1.5 ${ready
                                       ? "bg-emerald-950/60 border-emerald-500/50 text-emerald-200"
                                       : "bg-[#0E0D14] border-zinc-800 text-zinc-400"
-                                  }`}
+                                    }`}
                                 >
                                   <span className="font-bold truncate">{t.label}</span>
                                   <span className="font-black shrink-0">
@@ -2054,11 +2028,10 @@ export function CharacterCardModal({
                           return (
                             <div
                               key={ms}
-                              className={`p-2 rounded-xl border ${
-                                unlocked
+                              className={`p-2 rounded-xl border ${unlocked
                                   ? "bg-indigo-950/70 border-indigo-400/60 text-indigo-200 font-bold"
                                   : "bg-black/40 border-white/10 text-zinc-500"
-                              }`}
+                                }`}
                             >
                               <span className="block text-xs">{unlocked ? "◆" : "◇"}</span>
                               <span>{ms}% Bond</span>
@@ -2085,12 +2058,12 @@ export function CharacterCardModal({
                           : null;
                       const nextStats = nextRank
                         ? computeHeroCombatStats({
-                            heroineName: companion.name,
-                            starRank: nextRank,
-                            level: effectiveRosterLevel,
-                            awakenings: Math.min(4, effectiveAwakenings + 1),
-                            isWounded: false,
-                          })
+                          heroineName: companion.name,
+                          starRank: nextRank,
+                          level: effectiveRosterLevel,
+                          awakenings: Math.min(4, effectiveAwakenings + 1),
+                          isWounded: false,
+                        })
                         : null;
 
                       const statRows = [
@@ -2186,58 +2159,58 @@ export function CharacterCardModal({
                 ) : (
                   <>
                     {/* Café Shop Role Card */}
-                <div className="p-4 rounded-2xl bg-zinc-900/70 border border-white/10 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <Coffee className="w-5 h-5 text-amber-400" />
-                      <div>
-                        <h4 className="font-bold text-white text-sm">Assigned Role: {resolvedRole}</h4>
-                        <span className="text-[10px] text-zinc-400">The Stray Anchor Shift Staff</span>
+                    <div className="p-4 rounded-2xl bg-zinc-900/70 border border-white/10 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                          <Coffee className="w-5 h-5 text-amber-400" />
+                          <div>
+                            <h4 className="font-bold text-white text-sm">Assigned Role: {resolvedRole}</h4>
+                            <span className="text-[10px] text-zinc-400">The Stray Anchor Shift Staff</span>
+                          </div>
+                        </div>
+                        {onSelectRole && (
+                          <span className="text-[9px] px-2 py-0.5 rounded bg-amber-500/20 border border-amber-500/40 text-amber-200 font-bold">
+                            Configurable
+                          </span>
+                        )}
                       </div>
-                    </div>
-                    {onSelectRole && (
-                      <span className="text-[9px] px-2 py-0.5 rounded bg-amber-500/20 border border-amber-500/40 text-amber-200 font-bold">
-                        Configurable
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-[11px] text-zinc-300 leading-relaxed">
-                    Preferred assignment: {dossier?.preferredShopRole || "FLOOR_HOST"}. Heroines assigned to their
-                    preferred role generate +25% bonus shift revenue and trigger special customer dialogue events!
-                  </p>
-                </div>
-
-                {/* Upstairs Room Details */}
-                <div className="p-4 rounded-2xl bg-zinc-900/70 border border-white/10 space-y-3">
-                  <div className="flex items-center gap-2">
-                    <Home className="w-5 h-5 text-sky-400" />
-                    <div>
-                      <h4 className="font-bold text-white text-sm">
-                        {dossier?.isBoardingHouseTenant
-                          ? `Upstairs Tenant — ${roomInfo.name}`
-                          : "Non-Tenant Island Resident"}
-                      </h4>
-                      <span className="text-[10px] text-sky-300">
-                        {dossier?.isBoardingHouseTenant ? `Room ${roomInfo.roomNumber}` : "Private Residence"}
-                      </span>
-                    </div>
-                  </div>
-                  {dossier?.isBoardingHouseTenant ? (
-                    <div className="space-y-2 text-[11px] text-zinc-300 leading-relaxed">
-                      <p>
-                        Assigned room at The Stray Anchor. Default tenant: {roomInfo.defaultTenantName}.
+                      <p className="text-[11px] text-zinc-300 leading-relaxed">
+                        Preferred assignment: {dossier?.preferredShopRole || "FLOOR_HOST"}. Heroines assigned to their
+                        preferred role generate +25% bonus shift revenue and trigger special customer dialogue events!
                       </p>
-                      <div className="p-2 rounded-xl bg-sky-950/40 border border-sky-500/30 text-sky-200 text-[10px]">
-                        ✦ Room Perk: {roomInfo.perkDescription} (+{roomInfo.dailyRevenueBonus} Crowns/day)
-                      </div>
                     </div>
-                  ) : (
-                    <p className="text-[11px] text-zinc-400 leading-relaxed">
-                      This heroine currently resides in her own island estate or guild quarters. Raising her intimacy to
-                      Rank 3 allows inviting her to move into the Stray Anchor upstairs boarding house!
-                    </p>
-                  )}
-                </div>
+
+                    {/* Upstairs Room Details */}
+                    <div className="p-4 rounded-2xl bg-zinc-900/70 border border-white/10 space-y-3">
+                      <div className="flex items-center gap-2">
+                        <Home className="w-5 h-5 text-sky-400" />
+                        <div>
+                          <h4 className="font-bold text-white text-sm">
+                            {dossier?.isBoardingHouseTenant
+                              ? `Upstairs Tenant — ${roomInfo.name}`
+                              : "Non-Tenant Island Resident"}
+                          </h4>
+                          <span className="text-[10px] text-sky-300">
+                            {dossier?.isBoardingHouseTenant ? `Room ${roomInfo.roomNumber}` : "Private Residence"}
+                          </span>
+                        </div>
+                      </div>
+                      {dossier?.isBoardingHouseTenant ? (
+                        <div className="space-y-2 text-[11px] text-zinc-300 leading-relaxed">
+                          <p>
+                            Assigned room at The Stray Anchor. Default tenant: {roomInfo.defaultTenantName}.
+                          </p>
+                          <div className="p-2 rounded-xl bg-sky-950/40 border border-sky-500/30 text-sky-200 text-[10px]">
+                            ✦ Room Perk: {roomInfo.perkDescription} (+{roomInfo.dailyRevenueBonus} Crowns/day)
+                          </div>
+                        </div>
+                      ) : (
+                        <p className="text-[11px] text-zinc-400 leading-relaxed">
+                          This heroine currently resides in her own island estate or guild quarters. Raising her intimacy to
+                          Rank 3 allows inviting her to move into the Stray Anchor upstairs boarding house!
+                        </p>
+                      )}
+                    </div>
                   </>
                 )}
               </div>
@@ -2342,13 +2315,13 @@ export function CharacterCardModal({
                       const sfMeta = starfallDossier?.signatureMemories?.find((m) => m.id === memId);
                       const memMeta = sfMeta ||
                         CORE_MEMORY_CATALOG[memId] || {
-                          title: memId.replace(/_/g, " ").toUpperCase(),
-                          hint: isStarfall
-                            ? "A pivotal shared memory forged inside the Starfall Labyrinth."
-                            : isAshVelvet
+                        title: memId.replace(/_/g, " ").toUpperCase(),
+                        hint: isStarfall
+                          ? "A pivotal shared memory forged inside the Starfall Labyrinth."
+                          : isAshVelvet
                             ? "An intimate late-night memory forged under Clara's roof at 412 Maplewood Ave."
                             : "An unforgettable moment on Port Solaris.",
-                        };
+                      };
 
                       const requiredAffection = idx === 0 ? 45 : 70;
                       const isDynamicallyUnlockedByStory =
@@ -2359,28 +2332,26 @@ export function CharacterCardModal({
                           ? avSecretUnlocked || compAffection >= 45
                           : compAffection >= 70 || (avMeters?.trust ?? 0) >= 65
                         : idx === 0
-                        ? isCharacterCardSecretUnlocked(
+                          ? isCharacterCardSecretUnlocked(
                             compAffection,
                             !isStarfall ? dossier?.intimacyRank ?? 1 : 1
                           )
-                        : compAffection >= 75 || (!isStarfall && (dossier?.intimacyRank ?? 1) >= 4);
+                          : compAffection >= 75 || (!isStarfall && (dossier?.intimacyRank ?? 1) >= 4);
                       const isMemUnlocked = isDynamicallyUnlockedByStory || isUnlockedByRankOrAffection;
 
                       return (
                         <div
                           key={memId}
-                          className={`p-3.5 rounded-2xl border flex items-start gap-3 transition-colors ${
-                            isMemUnlocked
+                          className={`p-3.5 rounded-2xl border flex items-start gap-3 transition-colors ${isMemUnlocked
                               ? "bg-zinc-900/80 border-white/10 hover:border-rose-400/40"
                               : "bg-zinc-900/40 border-white/5 opacity-80"
-                          }`}
+                            }`}
                         >
                           <div
-                            className={`p-2 rounded-xl border shrink-0 ${
-                              isMemUnlocked
+                            className={`p-2 rounded-xl border shrink-0 ${isMemUnlocked
                                 ? "bg-rose-500/15 border-rose-500/30 text-rose-300"
                                 : "bg-zinc-800/70 border-white/10 text-amber-400"
-                            }`}
+                              }`}
                           >
                             {isMemUnlocked ? <Award className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
                           </div>
@@ -2390,11 +2361,10 @@ export function CharacterCardModal({
                                 {isMemUnlocked ? memMeta.title : `Locked Signature Memory #${idx + 1}`}
                               </h4>
                               <span
-                                className={`text-[9px] px-2 py-0.5 rounded border ${
-                                  isMemUnlocked
+                                className={`text-[9px] px-2 py-0.5 rounded border ${isMemUnlocked
                                     ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/40"
                                     : "bg-amber-500/15 text-amber-300 border-amber-500/30"
-                                }`}
+                                  }`}
                               >
                                 {isMemUnlocked ? "Unlocked" : `Requires ${requiredAffection}% or Story Trigger`}
                               </span>

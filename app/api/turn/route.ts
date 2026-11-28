@@ -725,11 +725,13 @@ The interaction between ${playerProfile.name} and ${sanitizedContextSpeaker} car
       }
     }
 
-    const plausibilityCapabilityDirective = buildPlausibilityCapabilityEnvelope(
-      playerProfile,
-      activeStance,
-      storyContext?.genre || "Dark Fantasy LitRPG"
-    );
+    const plausibilityCapabilityDirective = isAshVelvetStoryEarly
+      ? ""
+      : buildPlausibilityCapabilityEnvelope(
+          playerProfile,
+          activeStance,
+          storyContext?.genre || "Dark Fantasy LitRPG"
+        );
 
     const antiRepetitionDirective = buildAntiRepetitionDirective(
       recentHistory,
@@ -2138,13 +2140,17 @@ ${continueSeedFallback.slice(-2200)}
       }
     }
 
-    responseData.mechanics = separated.mechanics || responseData.system_updates?.system_announcement || null;
+    responseData.mechanics = isAshVelvetStory
+      ? null
+      : separated.mechanics || responseData.system_updates?.system_announcement || null;
     if (!responseData.state_updates) responseData.state_updates = {};
     responseData.state_updates.npc_knowledge_map = finalKnowledgeMap;
     responseData.state_updates.newly_unlocked_knowledge = preTurnUnlockEval.newlyUnlocked;
 
-    // Evaluate narrative damage/mana synchronization & fallback delta
-    if (!responseData.player_progression) {
+    let earnedTurnExp: ReturnType<typeof evaluateEarnedTurnExp> | null = null;
+
+    if (isAshVelvetStory) {
+      // Grounded contemporary 18+ drama: completely disable LitRPG EXP, HP/MP, loot drops, auto-equip, and tactical clashes!
       responseData.player_progression = {
         exp_gained: 0,
         exp_reason: null,
@@ -2155,117 +2161,133 @@ ${continueSeedFallback.slice(-2200)}
         gear_granted: null,
         items_dropped: null,
       };
-    }
-    const vitalsEval = inferFallbackVitalsDelta({
-      storyText: cleanedProse,
-      actionText: action || "",
-      reportedHpChange: responseData.player_progression.hp_change,
-      reportedMpChange: responseData.player_progression.mp_change,
-      reportedReason: responseData.player_progression.vitals_reason,
-      isClashTurn: Boolean(activeClash && activeClash.isActive),
-    });
-    const clampedTurnProg = clampTurnProgressionDeltas({
-      expGained: responseData.player_progression.exp_gained,
-      hpChange: vitalsEval.hpChange,
-      mpChange: vitalsEval.mpChange,
-      maxHp: playerProfile?.stats?.maxHp || 100,
-      maxMp: playerProfile?.stats?.maxMp || 60,
-    });
-    responseData.player_progression.exp_gained = clampedTurnProg.expGained;
-    responseData.player_progression.hp_change = clampedTurnProg.hpChange;
-    responseData.player_progression.mp_change = clampedTurnProg.mpChange;
-    responseData.player_progression.vitals_reason = vitalsEval.vitalsReason;
+      responseData.state_updates.story_clash = null;
+    } else {
+      // Evaluate narrative damage/mana synchronization & fallback delta
+      if (!responseData.player_progression) {
+        responseData.player_progression = {
+          exp_gained: 0,
+          exp_reason: null,
+          hp_change: 0,
+          mp_change: 0,
+          vitals_reason: null,
+          new_ability_unlocked: null,
+          gear_granted: null,
+          items_dropped: null,
+        };
+      }
+      const vitalsEval = inferFallbackVitalsDelta({
+        storyText: cleanedProse,
+        actionText: action || "",
+        reportedHpChange: responseData.player_progression.hp_change,
+        reportedMpChange: responseData.player_progression.mp_change,
+        reportedReason: responseData.player_progression.vitals_reason,
+        isClashTurn: Boolean(activeClash && activeClash.isActive),
+      });
+      const clampedTurnProg = clampTurnProgressionDeltas({
+        expGained: responseData.player_progression.exp_gained,
+        hpChange: vitalsEval.hpChange,
+        mpChange: vitalsEval.mpChange,
+        maxHp: playerProfile?.stats?.maxHp || 100,
+        maxMp: playerProfile?.stats?.maxMp || 60,
+      });
+      responseData.player_progression.exp_gained = clampedTurnProg.expGained;
+      responseData.player_progression.hp_change = clampedTurnProg.hpChange;
+      responseData.player_progression.mp_change = clampedTurnProg.mpChange;
+      responseData.player_progression.vitals_reason = vitalsEval.vitalsReason;
 
-    // Evaluate contextual equipment acquisition fallback
-    const contextualEquip = detectContextualEquipmentAcquisition({
-      action: action || "",
-      storyText: cleanedProse,
-      currentGear: playerProfile?.gear,
-    });
+      // Evaluate contextual equipment acquisition fallback
+      const contextualEquip = detectContextualEquipmentAcquisition({
+        action: action || "",
+        storyText: cleanedProse,
+        currentGear: playerProfile?.gear,
+        storyId: storyContext?.id,
+      });
 
-    if (contextualEquip) {
-      if (!responseData.player_progression.items_dropped) {
-        responseData.player_progression.items_dropped = [];
-      }
-      const alreadyHasItem = responseData.player_progression.items_dropped.some(
-        (i: any) => i && i.name && i.name.toLowerCase() === contextualEquip.name.toLowerCase()
-      );
-      if (!alreadyHasItem) {
-        responseData.player_progression.items_dropped.push(contextualEquip);
-      }
-      if (!responseData.player_progression.gear_granted) {
-        responseData.player_progression.gear_granted = {};
-      }
-      if (!responseData.player_progression.gear_granted[contextualEquip.slot]) {
-        responseData.player_progression.gear_granted[contextualEquip.slot] = contextualEquip.name;
-      }
-    } else if (
-      responseData.player_progression.items_dropped &&
-      Array.isArray(responseData.player_progression.items_dropped)
-    ) {
-      // If the model dropped an item of type weapon/armor/relic but forgot gear_granted, auto-assign
-      const droppedEquip = responseData.player_progression.items_dropped.find(
-        (i: any) => i && (i.type === "weapon" || i.type === "armor" || i.type === "relic")
-      );
-      if (droppedEquip) {
+      if (contextualEquip) {
+        if (!responseData.player_progression.items_dropped) {
+          responseData.player_progression.items_dropped = [];
+        }
+        const alreadyHasItem = responseData.player_progression.items_dropped.some(
+          (i: any) => i && i.name && i.name.toLowerCase() === contextualEquip.name.toLowerCase()
+        );
+        if (!alreadyHasItem) {
+          responseData.player_progression.items_dropped.push(contextualEquip);
+        }
         if (!responseData.player_progression.gear_granted) {
           responseData.player_progression.gear_granted = {};
         }
-        const slot = droppedEquip.type;
-        if (!responseData.player_progression.gear_granted[slot]) {
-          responseData.player_progression.gear_granted[slot] = droppedEquip.name;
+        if (!responseData.player_progression.gear_granted[contextualEquip.slot]) {
+          responseData.player_progression.gear_granted[contextualEquip.slot] = contextualEquip.name;
+        }
+      } else if (
+        responseData.player_progression.items_dropped &&
+        Array.isArray(responseData.player_progression.items_dropped)
+      ) {
+        // If the model dropped an item of type weapon/armor/relic but forgot gear_granted, auto-assign
+        const droppedEquip = responseData.player_progression.items_dropped.find(
+          (i: any) => i && (i.type === "weapon" || i.type === "armor" || i.type === "relic")
+        );
+        if (droppedEquip) {
+          if (!responseData.player_progression.gear_granted) {
+            responseData.player_progression.gear_granted = {};
+          }
+          const slot = droppedEquip.type;
+          if (!responseData.player_progression.gear_granted[slot]) {
+            responseData.player_progression.gear_granted[slot] = droppedEquip.name;
+          }
         }
       }
-    }
 
-    // Evaluate hostile encounter escalation ONLY when LLM escalates a hostile story moment
-    // and the player did not just conclude or disengage from an active clash
-    const isClashJustEnded =
-      activeClash?.status === "victory" ||
-      activeClash?.status === "retreat" ||
-      (action || "").includes("[Combat Victory") ||
-      (action || "").includes("[Subterfuge/Disengage]");
+      // Evaluate hostile encounter escalation ONLY when LLM escalates a hostile story moment
+      // and the player did not just conclude or disengage from an active clash
+      const isClashJustEnded =
+        activeClash?.status === "victory" ||
+        activeClash?.status === "retreat" ||
+        (action || "").includes("[Combat Victory") ||
+        (action || "").includes("[Subterfuge/Disengage]");
 
-    // Starfall Labyrinth uses its own Turn-Based Tactical Combat Engine (`activeEncounter`), never generic SectorClashHud
-    if (isStarfallStory || isClashJustEnded) {
-      responseData.state_updates.story_clash = null;
-    } else {
-      const resolvedEncounter = resolveHostileEncounterEscalation({
-        llmStoryClash: responseData.state_updates?.story_clash || null,
-        existingClash: activeClash || null,
-        storyText: cleanedProse,
-        actionText: action || "",
-        location: responseData.state_updates?.current_location || gameState?.location || "Uncharted Sector",
-        genre: storyContext?.genre || "Dark Fantasy LitRPG",
-        assistingCompanionName: presentHeroineNames[0] || undefined,
-      });
-      if (resolvedEncounter) {
-        responseData.state_updates.story_clash = resolvedEncounter;
+      // Starfall Labyrinth uses its own Turn-Based Tactical Combat Engine (`activeEncounter`), never generic SectorClashHud
+      if (isStarfallStory || isClashJustEnded) {
+        responseData.state_updates.story_clash = null;
+      } else {
+        const resolvedEncounter = resolveHostileEncounterEscalation({
+          llmStoryClash: responseData.state_updates?.story_clash || null,
+          existingClash: activeClash || null,
+          storyText: cleanedProse,
+          actionText: action || "",
+          location: responseData.state_updates?.current_location || gameState?.location || "Uncharted Sector",
+          genre: storyContext?.genre || "Dark Fantasy LitRPG",
+          assistingCompanionName: presentHeroineNames[0] || undefined,
+        });
+        if (resolvedEncounter) {
+          responseData.state_updates.story_clash = resolvedEncounter;
+        }
       }
-    }
 
-    // Earned-Only EXP Evaluator: 0 EXP for casual chat/banter/rest/walk;
-    // 12–26 EXP for tactical skill checks/maneuvers; 24–48 EXP for live combat skirmishes
-    const earnedTurnExp = evaluateEarnedTurnExp({
-      rawLlmExp: responseData.player_progression.exp_gained,
-      actionText: action || "",
-      storyText: cleanedProse,
-      mechanicsText: responseData.mechanics || null,
-      hpChange: responseData.player_progression.hp_change,
-      mpChange: responseData.player_progression.mp_change,
-      isOOC: Boolean(action && String(action).trim().startsWith("[OOC:")),
-      isClashResolutionTurn: isClashJustEnded,
-      isSummonGreetingTurn: Boolean(summonContext) || Boolean(giftItemContext),
-      storyClashEscalated: Boolean(responseData.state_updates?.story_clash?.isActive),
-    });
-    responseData.player_progression.exp_gained = earnedTurnExp.expGained;
-    responseData.player_progression.exp_reason =
-      earnedTurnExp.expGained > 0
-        ? (typeof responseData.player_progression.exp_reason === "string" &&
-            responseData.player_progression.exp_reason.trim()
-            ? responseData.player_progression.exp_reason.trim()
-            : earnedTurnExp.reason)
-        : null;
+      // Earned-Only EXP Evaluator: 0 EXP for casual chat/banter/rest/walk;
+      // 12–26 EXP for tactical skill checks/maneuvers; 24–48 EXP for live combat skirmishes
+      earnedTurnExp = evaluateEarnedTurnExp({
+        rawLlmExp: responseData.player_progression.exp_gained,
+        actionText: action || "",
+        storyText: cleanedProse,
+        mechanicsText: responseData.mechanics || null,
+        hpChange: responseData.player_progression.hp_change,
+        mpChange: responseData.player_progression.mp_change,
+        isOOC: Boolean(action && String(action).trim().startsWith("[OOC:")),
+        isClashResolutionTurn: isClashJustEnded,
+        isSummonGreetingTurn: Boolean(summonContext) || Boolean(giftItemContext),
+        storyClashEscalated: Boolean(responseData.state_updates?.story_clash?.isActive),
+      });
+      responseData.player_progression.exp_gained = earnedTurnExp.expGained;
+      responseData.player_progression.exp_reason =
+        earnedTurnExp.expGained > 0
+          ? (typeof responseData.player_progression.exp_reason === "string" &&
+              responseData.player_progression.exp_reason.trim()
+              ? responseData.player_progression.exp_reason.trim()
+              : earnedTurnExp.reason)
+          : null;
+    }
 
     // Sanitize suggested choices, reject leaked JSON fragments, and guarantee <= 4 intent-tagged vectors
     if (Array.isArray(responseData.suggested_choices) && responseData.suggested_choices.length > 0) {
@@ -2911,7 +2933,7 @@ ${continueSeedFallback.slice(-2200)}
               : `Floor ${adv.clearedFloor} Cleared`;
         } else if (workingLabyrinth.currentFloor > 0) {
           const proseKilledEnemy =
-            earnedTurnExp.tier === "ENEMY_KILL" ||
+            earnedTurnExp?.tier === "ENEMY_KILL" ||
             /\b(slain|killed|eliminated|dissolves?\s+into\s+(?:star\s+)?ash|shatters?\s+into\s+(?:star\s+)?ash|collapses?\s+dead|falls?\s+dead|corpse)\b/i.test(
               cleanedProse
             );

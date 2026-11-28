@@ -13,7 +13,8 @@ import {
   Activity, 
   Info,
   Sparkles,
-  ArrowLeft
+  ArrowLeft,
+  BookOpen
 } from "lucide-react";
 import { SystemState, SystemQuest, QuestDifficulty, PlausibilityTier } from "@/types/system";
 
@@ -25,6 +26,7 @@ interface SystemQuestModalProps {
   onToggleQuestObjective?: (questId: string, objectiveIdx: number) => void;
   onManualCompleteQuest?: (questId: string) => void;
   currencyLabel?: string;
+  storyId?: string;
 }
 
 const DIFFICULTY_STYLES: Record<QuestDifficulty, { label: string; badge: string }> = {
@@ -55,6 +57,37 @@ const DIFFICULTY_STYLES: Record<QuestDifficulty, { label: string; badge: string 
   Calamity: {
     label: "CALAMITY",
     badge: "text-rose-400 border-rose-500/80 bg-rose-950/80 shadow-[0_0_24px_rgba(244,63,94,0.6)] animate-pulse",
+  },
+};
+
+const ASH_VELVET_STAKES_STYLES: Record<QuestDifficulty, { label: string; badge: string }> = {
+  E: {
+    label: "HOUSEHOLD",
+    badge: "text-amber-200 border-amber-400/60 bg-amber-950/60",
+  },
+  D: {
+    label: "PERSONAL",
+    badge: "text-emerald-200 border-emerald-400/60 bg-emerald-950/60",
+  },
+  C: {
+    label: "NIGHTLIFE",
+    badge: "text-fuchsia-200 border-fuchsia-400/60 bg-fuchsia-950/60",
+  },
+  B: {
+    label: "INTIMATE",
+    badge: "text-pink-200 border-pink-400/70 bg-pink-950/70",
+  },
+  A: {
+    label: "TURNING POINT",
+    badge: "text-rose-200 border-rose-400/70 bg-rose-950/70",
+  },
+  S: {
+    label: "MILESTONE",
+    badge: "text-amber-100 border-amber-300/80 bg-amber-900/70",
+  },
+  Calamity: {
+    label: "HIGH TENSION",
+    badge: "text-red-200 border-red-500/80 bg-red-950/80",
   },
 };
 
@@ -89,7 +122,9 @@ export function SystemQuestModal({
   onToggleQuestObjective,
   onManualCompleteQuest,
   currencyLabel = "Gold",
+  storyId,
 }: SystemQuestModalProps) {
+  const isAshVelvet = storyId === "ash-and-velvet";
   const [activeTab, setActiveTab] = useState<"active" | "completed" | "directives">("active");
 
   // Deduplicate completedQuests, activeQuests, and systemDirectives only while open
@@ -199,49 +234,84 @@ export function SystemQuestModal({
   return (
     <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-2 sm:p-5 select-none animate-in fade-in duration-200">
       <div 
-        className="w-full max-w-4xl h-[92dvh] max-h-[760px] bg-zinc-950/95 border-2 border-rose-500/50 rounded-2xl sm:rounded-3xl shadow-[0_0_60px_rgba(244,63,94,0.25)] flex flex-col overflow-hidden relative"
-        style={{
-          boxShadow: "0 0 50px rgba(244,63,94,0.2), inset 0 0 30px rgba(244,63,94,0.05)",
-        }}
+        className={
+          isAshVelvet
+            ? "w-full max-w-4xl h-[92dvh] max-h-[760px] bg-[#14131C] border-2 border-[#07070A] shadow-[6px_6px_0px_#07070A] flex flex-col overflow-hidden relative"
+            : "w-full max-w-4xl h-[92dvh] max-h-[760px] bg-zinc-950/95 border-2 border-rose-500/50 rounded-2xl sm:rounded-3xl shadow-[0_0_60px_rgba(244,63,94,0.25)] flex flex-col overflow-hidden relative"
+        }
+        style={
+          isAshVelvet
+            ? undefined
+            : {
+                boxShadow: "0 0 50px rgba(244,63,94,0.2), inset 0 0 30px rgba(244,63,94,0.05)",
+              }
+        }
       >
-        {/* Subtle Ambient Scanline Overlay */}
-        <div 
-          className="absolute inset-0 pointer-events-none opacity-10"
-          style={{
-            backgroundImage: "linear-gradient(rgba(244,63,94,0.2) 1px, transparent 1px)",
-            backgroundSize: "100% 4px",
-          }}
-        />
+        {!isAshVelvet && (
+          <>
+            {/* Subtle Ambient Scanline Overlay */}
+            <div 
+              className="absolute inset-0 pointer-events-none opacity-10"
+              style={{
+                backgroundImage: "linear-gradient(rgba(244,63,94,0.2) 1px, transparent 1px)",
+                backgroundSize: "100% 4px",
+              }}
+            />
 
-        {/* Manhwa Stylized Corner Brackets */}
-        <span className="absolute top-1.5 left-4 text-[10px] tracking-widest font-mono text-rose-400/50 pointer-events-none z-40">┌ SYSTEM ┐</span>
-        <span className="absolute top-1.5 right-4 text-[10px] tracking-widest font-mono text-rose-400/50 pointer-events-none z-40">┌ PROTOCOL ┐</span>
-        <span className="absolute bottom-1.5 left-4 text-[10px] tracking-widest font-mono text-rose-400/50 pointer-events-none z-40">└ V4.2 ┘</span>
-        <span className="absolute bottom-1.5 right-4 text-[10px] tracking-widest font-mono text-rose-400/50 pointer-events-none z-40">└ ADMIN ┘</span>
+            {/* Manhwa Stylized Corner Brackets */}
+            <span className="absolute top-1.5 left-4 text-[10px] tracking-widest font-mono text-rose-400/50 pointer-events-none z-40">┌ SYSTEM ┐</span>
+            <span className="absolute top-1.5 right-4 text-[10px] tracking-widest font-mono text-rose-400/50 pointer-events-none z-40">┌ PROTOCOL ┐</span>
+            <span className="absolute bottom-1.5 left-4 text-[10px] tracking-widest font-mono text-rose-400/50 pointer-events-none z-40">└ V4.2 ┘</span>
+            <span className="absolute bottom-1.5 right-4 text-[10px] tracking-widest font-mono text-rose-400/50 pointer-events-none z-40">└ ADMIN ┘</span>
+          </>
+        )}
 
-        {/* SYSTEM HEADER BAR */}
-        <div className="pt-6 pb-3.5 px-4 sm:px-6 border-b border-rose-500/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3 relative z-30 bg-rose-950/25">
+        {/* HEADER BAR */}
+        <div className={`pt-5 pb-3.5 px-4 sm:px-6 border-b flex flex-col sm:flex-row sm:items-center justify-between gap-3 relative z-30 ${
+          isAshVelvet ? "border-white/10 bg-[#1B1926]" : "border-rose-500/20 bg-rose-950/25"
+        }`}>
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-rose-950/60 border border-rose-500/50 flex items-center justify-center text-rose-300 shadow-[0_0_15px_rgba(244,63,94,0.35)]">
-              <Terminal className="w-5 h-5 animate-pulse" />
+            <div className={
+              isAshVelvet
+                ? "w-10 h-10 bg-amber-500 text-[#09090D] border-2 border-[#07070A] shadow-[2px_2px_0_#07070A] flex items-center justify-center"
+                : "w-10 h-10 rounded-xl bg-rose-950/60 border border-rose-500/50 flex items-center justify-center text-rose-300 shadow-[0_0_15px_rgba(244,63,94,0.35)]"
+            }>
+              {isAshVelvet ? (
+                <BookOpen className="w-5 h-5" />
+              ) : (
+                <Terminal className="w-5 h-5 animate-pulse" />
+              )}
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <span className="text-[10px] font-mono tracking-widest text-rose-400 uppercase font-bold">
-                  WORLD ADMINISTRATOR PROTOCOL
+                <span className={`text-[10px] font-mono tracking-widest uppercase font-bold ${
+                  isAshVelvet ? "text-amber-400" : "text-rose-400"
+                }`}>
+                  {isAshVelvet ? "412 MAPLEWOOD AVE • REDBRIDGE" : "WORLD ADMINISTRATOR PROTOCOL"}
                 </span>
-                <span className="text-[9px] font-mono px-1.5 py-0.2 border border-rose-500/30 rounded text-rose-300/80 bg-rose-950/60">
-                  ONLINE
-                </span>
+                {!isAshVelvet && (
+                  <span className="text-[9px] font-mono px-1.5 py-0.2 border border-rose-500/30 rounded text-rose-300/80 bg-rose-950/60">
+                    ONLINE
+                  </span>
+                )}
               </div>
               <h2 className="text-lg font-bold text-white tracking-wide font-mono flex items-center gap-2">
-                SYSTEM INTERFACE <span className="text-rose-400/60 text-xs font-normal">// QUEST & CAUSALITY</span>
+                {isAshVelvet ? (
+                  <>
+                    PERSONAL JOURNAL <span className="text-amber-300/70 text-xs font-normal">// GOALS &amp; HOUSE NOTES</span>
+                  </>
+                ) : (
+                  <>
+                    SYSTEM INTERFACE <span className="text-rose-400/60 text-xs font-normal">// QUEST &amp; CAUSALITY</span>
+                  </>
+                )}
               </h2>
             </div>
           </div>
 
           <div className="flex items-center gap-3">
-            {/* PLAUSIBILITY GAUGE */}
+            {/* PLAUSIBILITY GAUGE (Hidden in grounded Ash & Velvet) */}
+            {!isAshVelvet && (
             <div 
               onClick={() => setShowPlausibilityInfo(!showPlausibilityInfo)}
               className="flex items-center gap-3 px-3.5 py-2 rounded-xl border border-rose-500/30 bg-rose-950/40 hover:border-rose-400/60 transition-all cursor-pointer relative group"
@@ -286,6 +356,7 @@ export function SystemQuestModal({
                 </>
               )}
             </div>
+            )}
 
             <button
               onClick={onClose}
@@ -311,7 +382,7 @@ export function SystemQuestModal({
             }`}
           >
             <Zap className="w-3.5 h-3.5" />
-            <span>ACTIVE SCENARIOS</span>
+            <span>{isAshVelvet ? "ACTIVE GOALS" : "ACTIVE SCENARIOS"}</span>
             <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-rose-950/60 text-rose-300 border border-rose-500/40">
               {activeQuests.length}
             </span>
@@ -366,23 +437,38 @@ export function SystemQuestModal({
                 : "border-transparent text-zinc-500 hover:text-zinc-300"
             }`}
           >
-            <Terminal className="w-3.5 h-3.5" />
-            <span>ADMINISTRATIVE LOGS</span>
+            {isAshVelvet ? <BookOpen className="w-3.5 h-3.5" /> : <Terminal className="w-3.5 h-3.5" />}
+            <span>{isAshVelvet ? "HOUSE NOTES" : "ADMINISTRATIVE LOGS"}</span>
           </button>
         </div>
 
         {/* MODAL BODY */}
         <div key={activeTab} className="flex-1 overflow-hidden px-4 sm:px-6 pt-4 pb-7 flex flex-col md:flex-row gap-4 relative z-10">
           {activeTab === "directives" ? (
-            /* ADMINISTRATIVE DIRECTIVES / SYSTEM LOG */
+            /* ADMINISTRATIVE DIRECTIVES / HOUSE NOTES */
             <div className="w-full h-full overflow-y-auto space-y-3 font-mono text-xs pr-2">
-              <div className="p-3 bg-rose-950/30 border border-rose-500/30 rounded-2xl text-rose-300 text-[11px] mb-4">
-                &gt; SYSTEM CORE STATUS: MONITORING ASTRA CONTINENT TEMPORAL STRAND...
+              <div className={`p-3 border rounded-2xl text-[11px] mb-4 ${
+                isAshVelvet
+                  ? "bg-amber-950/25 border-amber-500/30 text-amber-200"
+                  : "bg-rose-950/30 border-rose-500/30 text-rose-300"
+              }`}>
+                {isAshVelvet
+                  ? "412 Maplewood Ave — Personal journal entries, favors owed & recent house developments."
+                  : "> SYSTEM CORE STATUS: MONITORING ASTRA CONTINENT TEMPORAL STRAND..."}
               </div>
               {systemDirectives.length === 0 ? (
-                <div className="text-zinc-500 italic p-6 text-center">No administrative logs recorded yet.</div>
+                <div className="text-zinc-500 italic p-6 text-center">
+                  {isAshVelvet ? "No house notes recorded yet." : "No administrative logs recorded yet."}
+                </div>
               ) : (
                 systemDirectives.map((directive, idx) => {
+                  const displayDirective = isAshVelvet
+                    ? directive
+                        .replace(/^\[SYSTEM:\s*/i, "")
+                        .replace(/\]$/, "")
+                        .replace(/\[COMPANION QUEST\]/gi, "[Housemate Milestone]")
+                        .replace(/Heart Resonance/gi, "Relationship Bond")
+                    : directive;
                   const isCleared = directive.includes("Cleared") || directive.includes("Verified") || directive.includes("OVERCOME");
                   const isProgress = directive.includes("Objective") || directive.includes("Progress") || directive.includes("Updated");
                   const isAssigned = directive.includes("New Scenario") || directive.includes("Assigned");
@@ -414,7 +500,7 @@ export function SystemQuestModal({
                       className={`p-3 rounded-xl border text-xs sm:text-sm font-mono leading-relaxed flex items-start gap-3 transition-all ${borderClass}`}
                     >
                       <span className={`font-bold shrink-0 text-xs ${badgeColor}`}>#{systemDirectives.length - idx}</span>
-                      <span className="flex-1 break-words">{directive}</span>
+                      <span className="flex-1 break-words">{displayDirective}</span>
                     </div>
                   );
                 })
@@ -423,14 +509,28 @@ export function SystemQuestModal({
           ) : currentQuests.length === 0 ? (
             <div className="w-full flex flex-col items-center justify-center text-center p-8 sm:p-12 text-zinc-500">
               <div className="w-14 h-14 rounded-2xl bg-rose-950/30 border border-rose-500/20 flex items-center justify-center mb-4">
-                <Terminal className="w-7 h-7 text-rose-400/50" />
+                {isAshVelvet ? (
+                  <BookOpen className="w-7 h-7 text-amber-400/60" />
+                ) : (
+                  <Terminal className="w-7 h-7 text-rose-400/50" />
+                )}
               </div>
               <p className="text-sm font-mono text-zinc-300 font-semibold">
-                {activeTab === "active" ? "No active system scenarios assigned." : "No completed quests archived yet."}
+                {activeTab === "active"
+                  ? isAshVelvet
+                    ? "No active house goals right now."
+                    : "No active system scenarios assigned."
+                  : isAshVelvet
+                  ? "No completed goals archived yet."
+                  : "No completed quests archived yet."}
               </p>
               <p className="text-xs text-zinc-500 mt-1.5 max-w-md leading-relaxed">
                 {activeTab === "active"
-                  ? "All current directives have been resolved. Advance the narrative on your next turn for the World Administrator to issue a new scenario."
+                  ? isAshVelvet
+                    ? "Spend time with your housemates around 412 Maplewood or Redbridge to spark new personal goals and favors."
+                    : "All current directives have been resolved. Advance the narrative on your next turn for the World Administrator to issue a new scenario."
+                  : isAshVelvet
+                  ? "Completed favors, rent milestones, and housemate breakthroughs will be saved here."
                   : "Complete scenario objectives during your chronicle to archive cleared directives here."}
               </p>
               {activeTab === "active" && completedQuests.length > 0 && (
@@ -457,7 +557,8 @@ export function SystemQuestModal({
                 }`}
               >
                 {currentQuests.map((quest, idx) => {
-                  const diffStyle = DIFFICULTY_STYLES[quest.difficulty] || DIFFICULTY_STYLES.E;
+                  const styleMap = isAshVelvet ? ASH_VELVET_STAKES_STYLES : DIFFICULTY_STYLES;
+                  const diffStyle = styleMap[quest.difficulty] || styleMap.E;
                   const isSelected = selectedQuest?.id === quest.id;
                   const questObjs = Array.isArray(quest.objectives) ? quest.objectives : [];
                   const completedObjectives = questObjs.filter((o) => o && o.completed).length;
@@ -533,13 +634,15 @@ export function SystemQuestModal({
                         <div className="flex items-center gap-2 mb-1">
                           <span
                             className={`text-[10px] font-mono px-2 py-0.5 rounded-full border font-bold ${
-                              DIFFICULTY_STYLES[selectedQuest.difficulty]?.badge || DIFFICULTY_STYLES.E.badge
+                              (isAshVelvet ? ASH_VELVET_STAKES_STYLES : DIFFICULTY_STYLES)[selectedQuest.difficulty]?.badge ||
+                              (isAshVelvet ? ASH_VELVET_STAKES_STYLES.E.badge : DIFFICULTY_STYLES.E.badge)
                             }`}
                           >
-                            {DIFFICULTY_STYLES[selectedQuest.difficulty]?.label || "E-RANK"}
+                            {(isAshVelvet ? ASH_VELVET_STAKES_STYLES : DIFFICULTY_STYLES)[selectedQuest.difficulty]?.label ||
+                              (isAshVelvet ? "HOUSEHOLD" : "E-RANK")}
                           </span>
                           <span className="text-[10px] font-mono text-rose-400 uppercase tracking-widest">
-                            [{selectedQuest.type.toUpperCase()}]
+                            [{isAshVelvet && selectedQuest.type === "scenario" ? "GOAL" : selectedQuest.type.toUpperCase()}]
                           </span>
                         </div>
                         <h3 className="text-lg font-bold text-white tracking-wide font-mono">
@@ -562,7 +665,9 @@ export function SystemQuestModal({
 
                     {/* Quest Description */}
                     <div>
-                      <p className="text-xs font-mono text-zinc-400 block mb-1">SCENARIO DIRECTIVE</p>
+                      <p className="text-xs font-mono text-zinc-400 block mb-1">
+                        {isAshVelvet ? "GOAL SUMMARY" : "SCENARIO DIRECTIVE"}
+                      </p>
                       <p className="text-xs text-zinc-200 leading-relaxed bg-black/40 border border-white/10 p-3 rounded-xl font-sans">
                         {selectedQuest.description}
                       </p>
@@ -647,11 +752,13 @@ export function SystemQuestModal({
 
                   {/* Rewards Preview */}
                   <div className="pt-4 mt-4 border-t border-rose-500/20">
-                    <p className="text-[11px] font-mono text-rose-300 block mb-2 font-bold uppercase tracking-wider">
-                      SYSTEM CLEAR REWARDS
+                    <p className={`text-[11px] font-mono block mb-2 font-bold uppercase tracking-wider ${
+                      isAshVelvet ? "text-amber-300" : "text-rose-300"
+                    }`}>
+                      {isAshVelvet ? "OUTCOME & PAYOUT" : "SYSTEM CLEAR REWARDS"}
                     </p>
                     <div className="flex flex-wrap gap-2 text-xs">
-                      {Boolean(selectedQuest.rewards?.exp && selectedQuest.rewards.exp > 0) && (
+                      {!isAshVelvet && Boolean(selectedQuest.rewards?.exp && selectedQuest.rewards.exp > 0) && (
                         <span className="px-2.5 py-1 rounded-lg bg-rose-950/60 border border-rose-400/40 text-rose-300 font-mono flex items-center gap-1.5">
                           <Zap className="w-3.5 h-3.5" /> +{selectedQuest.rewards?.exp} EXP
                         </span>
@@ -664,14 +771,14 @@ export function SystemQuestModal({
                             : `+${selectedQuest.rewards?.gold} ${currencyLabel}`}
                         </span>
                       )}
-                      {Boolean(selectedQuest.rewards?.statPoints && selectedQuest.rewards.statPoints > 0) && (
+                      {!isAshVelvet && Boolean(selectedQuest.rewards?.statPoints && selectedQuest.rewards.statPoints > 0) && (
                         <span className="px-2.5 py-1 rounded-lg bg-purple-950/60 border border-purple-400/40 text-purple-300 font-mono flex items-center gap-1.5">
                           <Award className="w-3.5 h-3.5" /> +{selectedQuest.rewards?.statPoints} Stat Points
                         </span>
                       )}
                       {Boolean(selectedQuest.rewards?.title) && (
                         <span className="px-2.5 py-1 rounded-lg bg-pink-950/60 border border-pink-400/40 text-pink-300 font-mono flex items-center gap-1.5">
-                          <Sparkles className="w-3.5 h-3.5" /> Title: {selectedQuest.rewards?.title}
+                          <Sparkles className="w-3.5 h-3.5" /> {isAshVelvet ? selectedQuest.rewards?.title : `Title: ${selectedQuest.rewards?.title}`}
                         </span>
                       )}
                       {Array.isArray(selectedQuest.rewards?.items) &&
@@ -702,7 +809,9 @@ export function SystemQuestModal({
                             className="w-full py-3 rounded-xl bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-500 hover:from-emerald-500 hover:to-teal-400 text-white font-mono text-xs font-bold transition-all shadow-[0_0_25px_rgba(16,185,129,0.5)] flex items-center justify-center gap-2 cursor-pointer active:scale-98 animate-pulse hover:animate-none"
                           >
                             <CheckCircle2 className="w-4 h-4 text-white" />
-                            <span>Claim Clearance & Unlock Resonance Rewards</span>
+                            <span>
+                              {isAshVelvet ? "Complete Goal & Collect Payout" : "Claim Clearance & Unlock Resonance Rewards"}
+                            </span>
                           </button>
                         </div>
                       );
@@ -712,7 +821,9 @@ export function SystemQuestModal({
                       return (
                         <div className="pt-3 border-t border-white/10 flex items-center justify-center gap-2 text-xs font-mono text-emerald-300 bg-emerald-950/30 py-2.5 rounded-xl border border-emerald-500/30">
                           <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                          <span>Clearance Claimed • System Rewards Synchronized</span>
+                          <span>
+                            {isAshVelvet ? "Goal Completed" : "Clearance Claimed • System Rewards Synchronized"}
+                          </span>
                         </div>
                       );
                     }
@@ -733,7 +844,7 @@ export function SystemQuestModal({
                             className="w-full py-2.5 px-3 rounded-xl border border-emerald-500/45 bg-emerald-950/40 hover:bg-emerald-900/55 hover:border-emerald-400/70 text-emerald-200 font-mono text-xs font-semibold transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-98"
                           >
                             <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                            <span>Mark Quest Complete & Claim Rewards</span>
+                            <span>{isAshVelvet ? "Mark Goal Complete" : "Mark Quest Complete & Claim Rewards"}</span>
                           </button>
                         )}
                       </div>

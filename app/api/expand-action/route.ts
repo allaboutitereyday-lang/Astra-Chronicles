@@ -178,13 +178,23 @@ export async function POST(req: Request) {
     const effectiveTemperature = typeof temperature === "number" ? Math.max(0.2, Math.min(1.5, temperature)) : 0.8;
     const effectiveRepetitionPenalty = typeof repetition_penalty === "number" ? Math.max(1.0, Math.min(1.4, repetition_penalty)) : 1.12;
 
+    const isAshVelvet =
+      storyContext?.id === "ash-and-velvet" ||
+      rawStoryId === "ash-and-velvet" ||
+      storyContext?.contentRating === "adult_18";
     const portraitAttire = resolvePortraitAttireLabel(
       playerProfile?.visualDna,
       playerProfile?.visualDescription,
-      "traveler attire"
+      isAshVelvet ? "casual dark jacket and jeans" : "traveler attire"
     );
-    const visibleWeapon = humanizeGearForProse(playerProfile?.gear?.weapon, "unarmed stance");
-    const visibleArmor = humanizeGearForProse(playerProfile?.gear?.armor, portraitAttire);
+    const visibleWeapon = isAshVelvet
+      ? "relaxed hands"
+      : humanizeGearForProse(playerProfile?.gear?.weapon, "unarmed stance");
+    const rawArmorForExpand =
+      isAshVelvet && /\bplate\b/i.test(String(playerProfile?.gear?.armor || ""))
+        ? portraitAttire
+        : playerProfile?.gear?.armor;
+    const visibleArmor = humanizeGearForProse(rawArmorForExpand, portraitAttire);
     const naturalLocation = humanizeLocationForProse(location);
     const playerFirstName = playerName.trim().split(/\s+/)[0] || playerName;
     const speakerFirstName = sanitizedSpeaker.trim().split(/\s+/)[0] || sanitizedSpeaker;
@@ -194,6 +204,7 @@ export async function POST(req: Request) {
       playerName
     );
     const resolvedGenreLabel = (() => {
+      if (isAshVelvet) return "contemporary 18+ adult visual novel drama";
       const explicitGenre = storyContext?.genre || rawGenre;
       if (typeof explicitGenre === "string" && explicitGenre.trim()) {
         return explicitGenre.trim().toLowerCase();
@@ -219,15 +230,13 @@ Your sole task is to expand the player's selected choice vector into an immersiv
 --- PROTAGONIST PROFILE ---
 - First Name (Use this in prose): ${playerFirstName} (Full Name: ${playerName} — do NOT repeat their surname in narrative prose)
 - Gender, Age & Height: ${playerProfile?.gender || "Male"} | Age: ${playerProfile?.age || "22"} | Height: ${playerProfile?.height || "5'11\""}
-- World Origin & System Familiarity: ${playerProfile?.worldOrigin || "Born & Raised (Native)"}${playerProfile?.worldOriginDetails ? ` (${playerProfile.worldOriginDetails})` : ""}
-- Class / Archetype: ${playerRole} (Lv.${playerProfile?.level || 1})
-- Lineage / Species: ${playerRace}${racialTraits.length > 0 ? ` (Biological Traits: ${racialTraits.join(", ")})` : ""}
-- Chosen Personality: "${personaVoice.personaTitle}" [${personaVoice.traitsList.join(", ")}]
+- Background: ${playerProfile?.worldOrigin || (isAshVelvet ? "Attic Room Tenant at 412 Maplewood" : "Born & Raised (Native)")}${playerProfile?.worldOriginDetails ? ` (${playerProfile.worldOriginDetails})` : ""}
+- Role / Vibe: ${playerRole}${isAshVelvet ? "" : ` (Lv.${playerProfile?.level || 1})`}
+${isAshVelvet ? "" : `- Lineage / Species: ${playerRace}${racialTraits.length > 0 ? ` (Biological Traits: ${racialTraits.join(", ")})` : ""}\n`}- Chosen Personality: "${personaVoice.personaTitle}" [${personaVoice.traitsList.join(", ")}]
 - Speech Cadence: ${personaVoice.speechCadence}
 - Conversational Examples: ${personaVoice.exampleSpokenLines.join(" | ")}
 - Demeanor & Worldview: ${personaVoice.attitudeAndWorldview}
-- Active Stance: [${(activeStance || "neutral").toUpperCase()}]
-- Physical Gear Description: ${visibleWeapon} | ${visibleArmor}
+${isAshVelvet ? `- Everyday Attire: ${visibleArmor}` : `- Active Stance: [${(activeStance || "neutral").toUpperCase()}]\n- Physical Gear Description: ${visibleWeapon} | ${visibleArmor}`}
 
 ${originAndIdentityDirective}
 
@@ -243,14 +252,14 @@ ${buildAntiRepetitionDirective(recentHistory, playerFirstName, naturalLocation)}
 
 --- MANDATORY 2-PARAGRAPH STRUCTURE & CONVERSATIONAL SPOKEN DIALOGUE CONSTRAINTS ---
 1. EXACTLY 2 CRISP PARAGRAPHS (5 to 9 sentences total), separated by a double line break ("\\n\\n"):
-   - PARAGRAPH 1 (Physical Choreography, Sensory Grounding & Presence): Describe ${playerFirstName}'s physical movements, posture, natural item/gear handling (${visibleWeapon}), anatomical/lineage sensory awareness (${playerRace}), and spatial maneuvering as they execute the chosen intent.
+   - PARAGRAPH 1 (Physical Choreography, Sensory Grounding & Presence): Describe ${playerFirstName}'s physical movements, posture, ${isAshVelvet ? "natural body language, proximity, and domestic/nightlife sensory details" : `natural item/gear handling (${visibleWeapon}), anatomical/lineage sensory awareness (${playerRace}), and spatial maneuvering`} as they execute the chosen intent.
    - PARAGRAPH 2 (Conversational Spoken Dialogue & Delivery): Include ${playerFirstName}'s actual spoken dialogue enclosed in standard double quotation marks ("...") voiced naturally in their "${personaVoice.personaTitle}" (${personaVoice.traitsList.join(", ")}) vibe and **matched to their live speaking style above**, anchored to facial expression, eye contact with ${speakerFirstName}, and relaxed body language.
 2. NATURAL CONVERSATIONAL SPEECH (CRITICAL — ANTI-PROPERNESS RULE):
    - Keep spoken dialogue inside "..." genuinely casual, human, and conversational—use normal contractions ("I'm", "don't", "you're", "let's", "that's"), everyday vocabulary, and natural spoken fragments ("Wait—seriously?", "Alright, fair enough.", "Hold on.").
    - If the selected choice already contains a spoken quote, expand around that exact tone cleanly—NEVER make ${playerFirstName} sound stiff, overly proper, formal, or theatrical (banned: "State your terms", "steady, resonant voice", "Listen closely, we handle this on my terms").
 3. NATURAL HUMAN DICTION:
    - Refer to the protagonist strictly by first name ("${playerFirstName}") and pronouns, and refer to companions by their first name ("${speakerFirstName}")—NEVER repeat full first+last names ("${playerName}", "${sanitizedSpeaker}").
-   - NEVER paste capitalized inventory item strings, class titles, or map banner headers into the prose. Describe weapons, clothing, and surroundings naturally like a human novelist (e.g., "his blade", "her gloved wrist", "the stone floor", "the warm counter").
+   - NEVER paste capitalized inventory item strings, class titles, or map banner headers into the prose. Describe ${isAshVelvet ? "clothing, drinks, furniture, and shared-house surroundings naturally (e.g., \"his sleeve\", \"the kitchen counter\", \"the warm mug\", \"her bare shoulder\")—NO fantasy weapons, NO armor, NO flagstones, NO magic" : "weapons, clothing, and surroundings naturally like a human novelist (e.g., \"his blade\", \"her gloved wrist\", \"the stone floor\", \"the warm counter\")"}.
 4. STRICT BOUNDARIES:
    - Write ONLY ${playerFirstName}'s action, internal focus, and spoken dialogue.
    - DO NOT narrate ${speakerFirstName}'s reply or decide the outcome of the companion's reaction yet (the companion will react after the user sends this turn).

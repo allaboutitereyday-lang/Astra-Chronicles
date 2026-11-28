@@ -1,13 +1,14 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Terminal, CheckCircle2, AlertTriangle, X } from "lucide-react";
+import { Terminal, CheckCircle2, AlertTriangle, X, BookOpen } from "lucide-react";
 import { SystemToastNotification, QuestDifficulty } from "@/types/system";
 
 interface SystemNotificationToastProps {
   notification: SystemToastNotification | null;
   onClose: () => void;
   onOpenSystemWindow: () => void;
+  storyId?: string;
 }
 
 const DIFFICULTY_COLORS: Record<QuestDifficulty, string> = {
@@ -24,7 +25,9 @@ export function SystemNotificationToast({
   notification,
   onClose,
   onOpenSystemWindow,
+  storyId,
 }: SystemNotificationToastProps) {
+  const isAshVelvet = storyId === "ash-and-velvet";
   const [isVisible, setIsVisible] = useState(false);
 
   useEffect(() => {
@@ -75,11 +78,15 @@ export function SystemNotificationToast({
           }}
         />
 
-        {/* Geometric Corner Brackets */}
-        <span className="absolute top-1 left-1.5 text-[9px] font-mono text-rose-400/50 pointer-events-none">┌</span>
-        <span className="absolute top-1 right-1.5 text-[9px] font-mono text-rose-400/50 pointer-events-none">┐</span>
-        <span className="absolute bottom-1 left-1.5 text-[9px] font-mono text-rose-400/50 pointer-events-none">└</span>
-        <span className="absolute bottom-1 right-1.5 text-[9px] font-mono text-rose-400/50 pointer-events-none">┘</span>
+        {!isAshVelvet && (
+          <>
+            {/* Geometric Corner Brackets */}
+            <span className="absolute top-1 left-1.5 text-[9px] font-mono text-rose-400/50 pointer-events-none">┌</span>
+            <span className="absolute top-1 right-1.5 text-[9px] font-mono text-rose-400/50 pointer-events-none">┐</span>
+            <span className="absolute bottom-1 left-1.5 text-[9px] font-mono text-rose-400/50 pointer-events-none">└</span>
+            <span className="absolute bottom-1 right-1.5 text-[9px] font-mono text-rose-400/50 pointer-events-none">┘</span>
+          </>
+        )}
 
         <div className="flex items-start gap-3 relative z-10">
           <div
@@ -95,6 +102,8 @@ export function SystemNotificationToast({
               <AlertTriangle className="w-5 h-5 animate-bounce" />
             ) : isCompleted ? (
               <CheckCircle2 className="w-5 h-5 animate-pulse" />
+            ) : isAshVelvet ? (
+              <BookOpen className="w-5 h-5 text-amber-300" />
             ) : (
               <Terminal className="w-5 h-5" />
             )}
@@ -108,16 +117,22 @@ export function SystemNotificationToast({
                     ? "text-rose-400 drop-shadow-[0_0_8px_rgba(244,63,94,0.8)]"
                     : isCompleted
                     ? "text-amber-400 drop-shadow-[0_0_8px_rgba(245,158,11,0.8)]"
+                    : isAshVelvet
+                    ? "text-amber-300"
                     : "text-rose-400 drop-shadow-[0_0_8px_rgba(244,63,94,0.8)]"
                 }`}
               >
-                {isAlert
+                {isAshVelvet
+                  ? isCompleted
+                    ? "[ GOAL COMPLETED ]"
+                    : "[ 412 MAPLEWOOD BULLETIN ]"
+                  : isAlert
                   ? "[ SYSTEM ALERT ]"
                   : isCompleted
                   ? "[ SYSTEM : QUEST COMPLETED ]"
                   : "[ SYSTEM NOTIFICATION ]"}
               </span>
-              {notification.difficulty && (
+              {notification.difficulty && !isAshVelvet && (
                 <span
                   className={`text-[9px] font-mono px-2 py-0.5 rounded-full border font-bold ${
                     DIFFICULTY_COLORS[notification.difficulty]
@@ -136,7 +151,7 @@ export function SystemNotificationToast({
             </p>
 
             <span className="text-[9px] font-mono text-rose-400/70 block mt-1 hover:text-rose-300">
-              Tap to open System Interface →
+              {isAshVelvet ? "Tap to open Personal Journal →" : "Tap to open System Interface →"}
             </span>
           </div>
 
