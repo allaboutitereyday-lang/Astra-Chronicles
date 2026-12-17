@@ -44,7 +44,7 @@ function loadStory(id: string) {
 }
 
 /** A realistic mid-game request for a world: its opening scene, first companions present. */
-function buildTurnBody(storyId: string, action: string) {
+function buildTurnBody(storyId: string, action: string, modelId?: string) {
   const story = loadStory(storyId);
   const node = story.startingNodes?.[0] ?? {};
   const presentNames: string[] = Array.isArray(node.presentCompanions) ? node.presentCompanions : [];
@@ -55,6 +55,7 @@ function buildTurnBody(storyId: string, action: string) {
   }));
   return {
     stream: true,
+    ...(modelId ? { modelId } : {}),
     action,
     isCustom: true,
     storyContext: story,
@@ -144,14 +145,21 @@ describe("turn replay", () => {
     vi.restoreAllMocks();
   });
 
-  for (const world of WORLDS) {
-    const fixtureFile = path.join(FIXTURE_DIR, `${world.id}.json`);
+  // two-pass: the default engine (streamed prose, then a state pass).
+  // single-pass: the JSON engine used when two-pass fails or a local model runs.
+  const MODES = [
+    { name: "two-pass", suffix: "", modelId: undefined },
+    { name: "single-pass", suffix: ".single-pass", modelId: "single-pass-flash" },
+  ] as const;
+
+  for (const mode of MODES) for (const world of WORLDS) {
+    const fixtureFile = path.join(FIXTURE_DIR, `${world.id}${mode.suffix}.json`);
     const available = RECORD || fs.existsSync(fixtureFile);
 
-    it.runIf(available)(`${world.id}: streamed turn matches the recorded result`, async () => {
+    it.runIf(available)(`${world.id} (${mode.name}): turn matches the recorded result`, async () => {
       const modelFetch = installModelFetch(fixtureFile, RECORD ? "record" : "replay");
       try {
-        const { contentType, events } = await runStreamedTurn(buildTurnBody(world.id, world.action));
+        const { contentType, events } = await runStreamedTurn(buildTurnBody(world.id, world.action, mode.modelId));
 
         expect(contentType).toContain("application/x-ndjson");
         const final = events.at(-1);
@@ -159,7 +167,7 @@ describe("turn replay", () => {
         expect(final.status).toBe(200);
 
         const prose = events.filter((e) => e.type === "prose");
-        expect(prose.length).toBeGreaterThan(0);
+        if (mode.name === "two-pass") expect(prose.length).toBeGreaterThan(0);
         expect(prose.every((e) => !String(e.text).includes("==="))).toBe(true);
 
         const data = final.data;

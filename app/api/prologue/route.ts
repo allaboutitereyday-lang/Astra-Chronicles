@@ -29,6 +29,7 @@ import { PORT_SOLARIS_HEROINE_DOSSIERS, PORT_SOLARIS_ORIGIN_PRESETS } from "@/ty
 import { STARFALL_HEROINE_DOSSIERS, STARFALL_ORIGIN_PRESETS } from "@/types/starfall_labyrinth";
 import { describeHeroineVisibleOutfit } from "@/lib/ashVelvetEngine";
 import { parseModelJsonLenient } from "@/lib/jsonSalvage";
+import { isWorld } from "@/lib/worlds";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -274,7 +275,7 @@ export async function POST(req: Request) {
                   "[Tactical/Ready]: Shift into a balanced guard and test her resolve.",
                 ],
           initialQuest:
-            storyContext?.id === "port-solaris" || storyTitle.toLowerCase().includes("solaris")
+            isWorld(storyContext, "port-solaris") || storyTitle.toLowerCase().includes("solaris")
               ? {
                   id: "scenario_01_solaris",
                   title: `Act I: Save The Stray Anchor (${matchingNode?.location || startingLocation})`,
@@ -288,7 +289,7 @@ export async function POST(req: Request) {
                   rewards: { exp: 95, gold: 120, title: "Anchor Proprietor" },
                   status: "active",
                 }
-              : storyContext?.id === "starfall-labyrinth" || storyTitle.toLowerCase().includes("starfall")
+              : isWorld(storyContext, "starfall-labyrinth") || storyTitle.toLowerCase().includes("starfall")
               ? {
                   id: "scenario_01_starfall",
                   title: "Floor 1: Survive Your First Deployment",
@@ -302,7 +303,7 @@ export async function POST(req: Request) {
                   rewards: { exp: 95, gold: 30, title: "Zero-Casualty Shot-Caller" },
                   status: "active",
                 }
-              : storyContext?.id === "ash-and-velvet" || storyTitle.toLowerCase().includes("ash")
+              : isWorld(storyContext, "ash-and-velvet") || /\bash\b/i.test(storyTitle)
               ? {
                   id: "av_quest_first_week",
                   title: "A Place of Your Own",
@@ -382,8 +383,8 @@ ${i + 1}. ${c.name} (${c.title || c.role}):
     const originAndIdentityDirective = buildProtagonistOriginAndIdentityDirective(playerProfile);
 
     const isSovereignSpire = storyContext?.id === "sovereign-spire";
-    const isPortSolaris = storyContext?.id === "port-solaris";
-    const isStarfall = storyContext?.id === "starfall-labyrinth";
+    const isPortSolaris = isWorld(storyContext, "port-solaris");
+    const isStarfall = isWorld(storyContext, "starfall-labyrinth");
     const sovereignOriginPreset = isSovereignSpire
       ? SOVEREIGN_ORIGIN_PRESETS.find(
           (o) =>
@@ -481,7 +482,7 @@ ${starfallHeroineMeta ? `- First Squadmate Dossier (${starfallHeroineMeta.name.s
      - Choice 2: [Role Technique] Demonstrating disciplined ${playerProfile?.conduit || "Tactician"} poise despite a Lv.1 1★ body.
      - Choice 3: [Defy the Master] Finding a smart loophole around the unseen Master's careless deployment or protecting ${startingHeroine.split(" ")[0]} from fodder treatment.
      - Choice 4: [Protect the Squad / Lobby Prep] Checking Star Gate Plaza resources or rallying ${startingHeroine.split(" ")[0]} before stepping into Floor 1.`
-      : storyContext?.id === "ash-and-velvet"
+      : isWorld(storyContext, "ash-and-velvet")
       ? `
 --- ASH & VELVET: 18+ CONTEMPORARY SHARED-HOUSE GRAPHIC NOVEL DIRECTIVE ---
 - Setting: 412 Maplewood Ave (Redbridge District), a contemporary Victorian boarding house run by 41yo landlady Clara Callahan. ZERO fantasy magic, ZERO swords, ZERO LitRPG system jargon.
@@ -869,7 +870,7 @@ Generate the dynamic opening prologue according to the instructions. Ensure all 
         }),
         initial_quest: heroineDossier.initialQuest,
         system_announcement:
-          storyContext?.id === "ash-and-velvet"
+          isWorld(storyContext, "ash-and-velvet")
             ? `[412 MAPLEWOOD: Attic Sanctuary Room Lease Active • Welcome to Redbridge, ${playerProfile.name}.]`
             : `[SYSTEM: Dimensional synchronization complete. Administrator Protocol engaged. Welcome to Astra Continent, ${playerProfile.name}.]`,
         plausibility: 80,
@@ -900,7 +901,7 @@ Generate the dynamic opening prologue according to the instructions. Ensure all 
       responseData.initial_quest.status = "active";
     }
     responseData.system_announcement =
-      storyContext?.id === "ash-and-velvet"
+      isWorld(storyContext, "ash-and-velvet")
         ? `[412 MAPLEWOOD: Attic Sanctuary Room Lease Active • Welcome to Redbridge, ${playerProfile.name}.]`
         : responseData.system_announcement ||
           `[SYSTEM: Dimensional synchronization complete. Administrator Protocol engaged. Welcome to Astra Continent, ${playerProfile.name}.]`;

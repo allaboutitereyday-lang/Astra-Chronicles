@@ -35,6 +35,7 @@ import {
 } from "@/lib/personalityArchitect";
 import { parseModelJsonLenient } from "@/lib/jsonSalvage";
 import { LabyrinthState } from "@/types/starfall_labyrinth";
+import { isWorld } from "@/lib/worlds";
 
 export interface ParsedOocInput {
   inCharacterAction: string;
@@ -913,8 +914,8 @@ Output your plain-text response in EXACTLY two sections separated by "=== SCENE 
   // =========================================================================
   // PASS 2: DETERMINISTIC STATE & CHOICE EXTRACTOR (AUTO-UNCENSORED IN INTIMATE SCENES)
   // =========================================================================
-  const isStarfall = params.storyId === "starfall-labyrinth";
-  const isAshVelvet = params.storyId === "ash-and-velvet";
+  const isStarfall = isWorld({ id: params.storyId }, "starfall-labyrinth");
+  const isAshVelvet = isWorld({ id: params.storyId }, "ash-and-velvet");
   const isIntimateTurnPass2 =
     isIntimateTurnPrePass1 ||
     // The action, history and companion signals were already checked before Pass 1;

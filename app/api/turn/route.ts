@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { validateUserKey, recordUserTurn } from "@/lib/userAccess";
 import { RETIRED_MODEL_REPLACEMENTS } from "@/lib/modelCatalog";
+import { resolveWorld } from "@/lib/worlds";
 import { evaluateRelicSynergies, buildSynergyPromptDirective } from "@/lib/relicSynergies";
 import { getNarrationProseDirective, NarrativeDepthMode } from "@/lib/narrationStyles";
 import {
@@ -341,15 +342,18 @@ async function handleTurn(req: Request, body: any, live?: TurnLiveHooks): Promis
     const rawPhysicallyPresentCompanions = (partyMembers || []).filter(
       (c: any) => Boolean(c?.isPresent) && !isHeroineFallen(c)
     );
-    const isAshVelvetStoryEarly =
-      storyContext?.id === "ash-and-velvet" || storyContext?.contentRating === "adult_18";
-    const avDestLocation = isAshVelvetStoryEarly
+    // World-specific rules live in lib/worlds; the flags below gate the world engines.
+    const world = resolveWorld(storyContext);
+    const isPortSolarisStory = world.id === "port-solaris";
+    const isStarfallStory = world.id === "starfall-labyrinth";
+    const isAshVelvetStory = world.id === "ash-and-velvet";
+    const avDestLocation = isAshVelvetStory
       ? resolveAshVelvetDestinationFromAction(String(action || ""), gameState?.location || "")
       : null;
     const avEffectiveTurnLocation =
       avDestLocation || gameState?.location || "Clara's Kitchen & Living Room";
 
-    const avLockedIntimateNames: string[] = isAshVelvetStoryEarly
+    const avLockedIntimateNames: string[] = isAshVelvetStory
       ? rawPhysicallyPresentCompanions
           .filter((c: any) => {
             const m = resolveHeroineMeters(c);
@@ -368,7 +372,7 @@ async function handleTurn(req: Request, body: any, live?: TurnLiveHooks): Promis
           .map((c: any) => String(c.name))
       : [];
 
-    const avPreTurnScheduleEval = isAshVelvetStoryEarly
+    const avPreTurnScheduleEval = isAshVelvetStory
       ? evaluateAshVelvetClockAndScheduleTick(
           playerProfile?.ashVelvetState || createInitialAshVelvetState(undefined, playerProfile?.gold ?? 65),
           {
@@ -394,14 +398,14 @@ async function handleTurn(req: Request, body: any, live?: TurnLiveHooks): Promis
       : null;
 
     const avScheduledInRoomNames: string[] =
-      isAshVelvetStoryEarly && avPreTurnScheduleEval
+      isAshVelvetStory && avPreTurnScheduleEval
         ? Object.entries(avPreTurnScheduleEval.nextState.heroineLocations)
             .filter(([, room]) => locationsMatchAshVelvet(room, avEffectiveTurnLocation))
             .map(([hName]) => hName)
         : [];
 
     const physicallyPresentCompanions = (() => {
-      if (!isAshVelvetStoryEarly || !avPreTurnScheduleEval) {
+      if (!isAshVelvetStory || !avPreTurnScheduleEval) {
         return rawPhysicallyPresentCompanions;
       }
       if (avDestLocation) {
@@ -796,7 +800,7 @@ The interaction between ${playerProfile.name} and ${sanitizedContextSpeaker} car
       }
     }
 
-    const plausibilityCapabilityDirective = isAshVelvetStoryEarly
+    const plausibilityCapabilityDirective = isAshVelvetStory
       ? ""
       : buildPlausibilityCapabilityEnvelope(
           playerProfile,
@@ -810,10 +814,6 @@ The interaction between ${playerProfile.name} and ${sanitizedContextSpeaker} car
       gameState.location
     );
 
-    const isPortSolarisStory = storyContext?.id === "port-solaris";
-    const isStarfallStory = storyContext?.id === "starfall-labyrinth";
-    const isAshVelvetStory =
-      storyContext?.id === "ash-and-velvet" || storyContext?.contentRating === "adult_18";
     const ashVelvetDirective = isAshVelvetStory
       ? buildAshVelvetPromptDirective({
           houseState: avPreTurnScheduleEval?.nextState || playerProfile?.ashVelvetState || null,
@@ -1230,6 +1230,7 @@ The interaction between ${playerProfile.name} and ${sanitizedContextSpeaker} car
         speakerKnowsPlayerName: activeSpeakerKnowledge.knowsName,
       });
 
+      const worldPromptCtx = { playerName: playerProfile.name, playerFirstName };
       const systemPrompt = `You are the Game Master, Narrator, and World Engine for "${storyTitle}", an interactive visual novel set in ${settingName}.
 
 ${isPortSolarisStory ? portSolarisDirective + "\n\n" : ""}${isStarfallStory ? starfallDirective + "\n\n" : ""}${isAshVelvetStory ? ashVelvetDirective + "\n\n" : ""}${getNarrationProseDirective(effectiveTone, effectiveNarrativeDepth)}
@@ -1257,25 +1258,7 @@ ${companionDossiers}
    "[Tone/Action]: 'Natural conversational spoken line in player voice' + concrete physical action"
    Examples:
    ${
-     isPortSolarisStory
-       ? `- "[Culinary/Flair]: 'Give me two minutes at the stove—I'll let the plate do the talking.' Fire up the flat-top range to plate a midnight comfort special."
-   - "[Banter/Pushback]: 'Whoa, wait—you're seriously leaning on Article 6 Clause 6B right now?' Lean across the bar with an amused grin to call her bluff."
-   - "[Heart-to-Heart/Deepen]: 'Okay, drop the clipboard for a second—what's actually bugging you?' Pour two chilled glasses and catch her eye."
-   - "[Article 9/Wager]: 'Alright, let's settle this properly—Sunset Rambla taste-off, winner calls the shots.' Ring the brass ship's bell cleanly."`
-       : isStarfallStory
-       ? `- "[Meta-Knowledge/Callout]: 'Hey, step behind that cracked left pillar—two seconds, hurry.' Pull the squad clear right before the boss's breath sweep."
-   - "[Guard/Protect]: 'Hold on, I've got your left—don't move!' Step in cleanly to intercept the flanking hound's lunge before it touches Pia."
-   - "[Loophole/Bold]: 'Wait—the side culvert counts for the timer, doesn't it?' Motion the squad into the drainage tunnel to beat the Master's clock safely."
-   - "[Move/Transition]: 'Everybody grab breath—let's head back through the ring to Star Gate Plaza.' Lead the squad cleanly back to the lobby to regroup."`
-       : isAshVelvetStory
-       ? `- "[Tease/Flirt]: 'Careful, keep standing in the hallway like that and I'll forget my manners.' Lean against the doorframe with an easy smirk and hold her gaze."
-   - "[Honest/Vulnerable]: 'Didn't sleep much—figured coffee was better than staring at the ceiling.' Sit beside her on the counter stool and let your shoulder brush hers."
-   - "[Nightlife/Bold]: 'Pour two more and tell me who's pissing you off tonight.' Slide a neat glass across the dive bar top and step between her and the loud regular."
-   - "[Boundary/Steady]: 'Hey—breathe. Nobody's kicking this door in tonight, I've got you.' Catch her hand gently and guide her back inside off the rain-soaked patio."`
-       : `- "[Combat/Aggressive]: 'Alright, let's end this before they regroup!' Step forward and drive your blade toward the beast's exposed flank."
-   - "[Arcana/Analytical]: 'Hold on—look at how that rune flickers.' Channel ether into your palm to trace the flaw in the containment ward."
-   - "[Subterfuge/Cunning]: 'Keep 'em talking for ten seconds—I've got the lock.' Slip into the perimeter shadows toward the cargo vault."
-   - "[Inquire/Direct]: 'Okay, skip the act—what does your house actually want here?' Lower your weapon an inch and meet her gaze straight on."`
+     world.prompts.choiceExamples(worldPromptCtx)
    }
    Keep spoken lines casual, natural, and tuned to ${playerFirstName}'s actual speaking style (use contractions, everyday rhythm, zero stiff/courtroom speeches).
 6. Narrative Prose, Grammar & Strict Plain-Text JSON Formatting:
@@ -1285,19 +1268,11 @@ ${companionDossiers}
    - STRICT NEGATIVE CONSTRAINT: NEVER end "narrative_text" with meta-narration or question clichés such as "The choice of what happens next hangs in the balance", "What will you do next?", "The choice is yours", or "Only time will tell". Conclude cleanly and naturally on an active sensory beat, spoken dialogue line, or environmental detail.
    - ZERO INLINE MARKDOWN IN PROSE: DO NOT output Markdown asterisks (*italics* or **bold**), underscores, headers (#), or Markdown tables inside "narrative_text" or "player_execution". Output clean, publication-grade plain text paragraphs separated by "\\n\\n". Place any LitRPG system / tactical readout strings inside "mechanics" or "system_updates.system_announcement".
    - NATURAL HUMAN PROSE — NO CATALOG LABELS OR FULL-NAME REPETITION: Write like a human novelist, never like an RPG database dump. Refer to characters by their first name (${
-     isPortSolarisStory
-       ? `"${playerFirstName}", "Seraphina", "Mia", "Colette", "Vivienne", "Pippa", "Kaede", "Roxy", "Chloe", "Nadia", "Zuri"`
-       : isAshVelvetStory
-       ? `"${playerFirstName}", "Clara", "Hannah", "Brianna", "Sierra", "Chloe"`
-       : `"${playerFirstName}", "Cassia", "Beatrix", "Ysolde", "Kestrel"`
+     world.prompts.characterFirstNames(worldPromptCtx)
    }) or pronouns—never repeat full first+last names or inline rank numbers. Never paste capitalized UI item labels (${
-     isPortSolarisStory
-       ? `"Damascus Chef's Santoku", "Rolled-Sleeve Linen Proprietor Shirt"`
-       : `"Notched Chancellery Longsword", "Shadow-Weave Syndicate Jacket"`
+     world.prompts.itemLabelExamples(worldPromptCtx)
    }) or full map headers (${
-     isPortSolarisStory
-       ? `"Driftwood Cove (The Stray Anchor)"`
-       : `"Stratum I: The Sunken Cloisters"`
+     world.prompts.mapHeaderExample(worldPromptCtx)
    }) into narrative sentences; describe tools, clothing, techniques, and rooms naturally.
    - PARAGRAPHING & DEPTH: Structure "narrative_text" into ${paragraphSpecLabel} separated by clean double line breaks ("\\n\\n"). Interleave multiple distinct spoken dialogue segments with physical choreography, psychological subtext, and atmospheric detail.
 7. Anti-Sycophancy, Realistic Composure & Tone Rigidity (MANDATORY):
@@ -1306,57 +1281,11 @@ ${companionDossiers}
    - At <50% Favor, heroines keep their composure, critique flaws honestly, challenge presumptuous behavior, and require sustained proof before yielding even a grudging nod of respect.
    - If the player suggests a foolish, dangerous, or poorly reasoned action, companions MUST object, criticize, or offer sharp reality checks according to their persona.
 8. ${
-  isPortSolarisStory
-    ? `Article 9 Turf Showdown Escalation Directive ("story_clash"):
-   - CASUAL BANTER, PREP & TASTINGS DO NOT TRIGGER FORMAL SHOWDOWNS:
-     Ordinary café shifts, flirting, or verbal sparring MUST keep "state_updates.story_clash": null.
-   - WHEN AN OFFICIAL ARTICLE 9 SHOWDOWN BEGINS ("story_clash.isActive": true):
-     Set "story_clash.isActive": true ONLY when the player or a rival explicitly initiates a formal, binding Article 9 Turf Showdown (e.g. Culinary Clash, Mixology Rush, VIP Audit Debate, Beach Volleyball, or Dojo Pier Kendo Exhibition). All Port Solaris showdowns are strictly non-lethal contests of Composure, Hype, and Cool!`
-    : `Hostile Encounter Escalation & Combat Detection Directive ("story_clash"):
-   - PROXIMITY, OBSERVATION, STEALTH & STANDOFFS MUST NEVER TRIGGER COMBAT:
-     Merely observing an adversary, spotting guards on patrol, tailing a creature, hiding from an abomination, speaking during a tense armed standoff, sizing up an enemy, or sneaking past sentinels MUST NEVER set "state_updates.story_clash.isActive": true.
-     In these turns, keep "story_clash": null so the player retains narrative agency (to stealth past, negotiate, investigate, retreat, or cast prep buffs).
-   - WHEN COMBAT HAS ACTIVELY STARTED ("story_clash.isActive": true):
-     ONLY set "story_clash.isActive": true when:
-     1. The player explicitly initiates an attack or offensive action (e.g. "[Combat/Aggressive]", swinging a weapon, casting offensive magic, shooting), OR
-     2. An enemy explicitly executes an unavoidable lethal ambush, lunge, or physical melee charge where physical blows are actively struck and exchanged this turn.`
+  world.prompts.encounterDirective(worldPromptCtx)
 }
 
 ${
-  isPortSolarisStory
-    ? `--- ABSOLUTE SYSTEM DIRECTIVE: PORT SOLARIS REAL STAKES (NON-LETHAL AUDIT, SCANDAL & COMPOSURE CONSEQUENCES) ---
-DO NOT SAFEGUARD THE PROTAGONIST FROM EMBARRASSMENT OR FINANCIAL BLUNDERS:
-1. ALLOW REAL CULINARY, SOCIAL & BUSINESS MISTAKES:
-   - Under Port Solaris Charter Article 3A, lethal violence is strictly non-existent ("death_event" MUST ALWAYS BE null).
-   - However, if the player makes a foolish, arrogant, or sloppy move (serving burnt food, citing a fake Charter Article, wearing another girl's Keepsake on a date, or botching a VIP audit), apply real coastal consequences: sharp heroine pushback, Composure loss, Scandal Heat spikes in "The Solaris Siren", or audit fines.
-2. QUEST & WAGER FAILURES ARE CANON:
-   - If an active quest or Article 9 wager objective is ruined by the player's blunders, mark the quest as "failed" in "system_updates.quest_updates" and narrate the comedic or financial fallout (e.g. washing dishes for a week, buying parfaits for the Breakers Union, or losing ground on the 30-day Star Audit).`
-    : isStarfallStory
-    ? `--- ABSOLUTE SYSTEM DIRECTIVE: STARFALL LABYRINTH PERMADEATH & FINAL GAME OVER ---
-REMOVE ALL ARTIFICIAL PLOT ARMOR — COVENANT VI IS IN EFFECT:
-1. DEPLOYED HEROINE PERMADEATH ("starfall_updates.hero_casualties"):
-   - Smart tactical play, meta-knowledge callouts, and protective formations KEEP YOUR SQUAD ALIVE.
-   - However, if the player executes a genuinely suicidal blunder inside a lethal combat floor or Gate Boss arena (ignoring a boss telegraph, using a wounded teammate as unshielded bait, or rushing a Gate Boss unprepared), DEPLOYED heroines CAN AND WILL DIE PERMANENTLY.
-   - When a deployed heroine dies in prose this turn, narrate her shattering into cold Star Ash with emotional weight and populate "starfall_updates.hero_casualties": [{ "name": "<Exact Heroine Name>", "cause": "<Short visceral cause>" }]. Never mark benched Lobby heroines as casualties.
-2. PROTAGONIST DEATH IS FINAL GAME OVER (NO REGRESSION):
-   - If ${playerProfile.name}'s own action is fatal or HP collapses under an unblocked boss strike, set "death_event": { "is_fatal": true, "cause_of_death": "<Brief visceral cause>", "killer_or_hazard": "<Entity or hazard name>" }.
-   - End "narrative_text" with: "[ADMINISTRATOR NOTICE: Unit vital signature extinguished. Star core shattered. Connection terminated.]" — NEVER mention regression or timeline rewinds!`
-    : `--- ABSOLUTE SYSTEM DIRECTIVE: NO PLAYER SAFEGUARDING & REAL MORTAL CONSEQUENCES ---
-DO NOT SAFEGUARD THE PROTAGONIST. Remove all artificial plot armor:
-1. ALLOW REAL MISTAKES & SEVERE BLUNDERS:
-   - If the player makes a foolish, reckless, or arrogant choice, DO NOT invent convenient coincidences, miraculous parries, or unearned rescues to save them.
-   - Apply the full, brutal weight of the world's consequences. Enemies retaliate with lethal intent. Traps snap shut. Ancient curses bite deep.
-2. QUEST FAILURES ARE CANON:
-   - If an active quest objective is missed, timed out, or ruined by the player's blunders, you MUST mark the quest as "failed" in "system_updates.quest_updates" (status: "failed").
-   - Describe the narrative fallout of the failed quest (e.g. an informant is executed, an archive burns, an enemy escapes with the relic).
-3. PROTAGONIST DEATH & FATAL COLLAPSE:
-   - If the player's action is suicidal, or if they face an overwhelming entity without proper preparation or tactical advantage, ALLOW THEM TO DIE.
-   - Narrate their physical death or bodily collapse with visceral, cinematic finality in "narrative_text".
-   - When death occurs:
-     * In "death_event", output: { "is_fatal": true, "cause_of_death": "<Brief visceral cause>", "killer_or_hazard": "<Entity or hazard name>" }.
-     * In "narrative_text", conclude the scene with the cold, omniscient LitRPG SYSTEM intervention:
-       "[SYSTEM ALERT: Vital core depleted. Calamity regression initiated... Causal anchor synchronizing...]"
-     * The game client will intercept this death event, award the regression timeline echo, and rewind reality to an anchor point with retained memories and power.`
+  world.prompts.stakesDirective(worldPromptCtx)
 }
 
 --- HEROINE AFFECTION & SLOW-PACED PROGRESSION DIRECTIVE (CRITICAL) ---
@@ -1432,18 +1361,7 @@ Respond strictly in valid JSON matching this schema (escape all internal double 
     "wardrobe_key": string | null, // Optional outfit key for the active speaker when story supports wardrobe states (e.g. "base", "kitchen", "lounge", "date", "nightwear", "overalls", "nightout", "casual", "party", "diner", "swim", "office", "afterhours")
     "affected_companion": string | null,
     "affection_delta": number,${
-      isAshVelvetStory
-        ? `
-    "lust_delta": number, // -6 to +10 physical heat/desire delta for the active heroine
-    "sensitivity_delta": number, // -2 to +10 doujin body sensitivity/conditioning delta when protagonist stares at, teases, or touches the active heroine
-    "submission_delta": number, // -6 to +8 power-dynamic yield delta (positive when heroine yields/softens to protagonist's poise)
-    "trust_delta": number, // -10 to +8 psychological safety/trust delta
-    "jealousy_delta": number, // -5 to +10 rival friction/jealousy delta
-    "vice_delta": number, // -10 to +20 alcohol/vice intoxication delta for protagonist
-    "composure_delta": number, // -12 to +12 emotional steadiness delta for protagonist
-    "cash_delta": number, // USD earned or spent this turn (0 if none)
-    "advance_time_slot": boolean, // true ONLY when the scene naturally advances to the next part of the day/night`
-        : ""
+      world.prompts.speakerMeterSchemaFields(worldPromptCtx)
     }
     "companion_sentiment": string | null, // 1-2 vivid sentences reflecting how the active heroine currently feels about the protagonist specifically referencing his latest choice/action (including any unspoken physical attraction or cracks in her guard)
     "core_memory_unlocked": {
@@ -1531,16 +1449,7 @@ Respond strictly in valid JSON matching this schema (escape all internal double 
     "summary": string,
     "foreshadow_key": string
   } | null${
-    isStarfallStory
-      ? `,
-  "starfall_updates": {
-    "floor_cleared": boolean, // Set true ONLY when the squad decisively clears the active Labyrinth floor or defeats its Gate Boss this turn
-    "hero_casualties": [{ "name": string, "cause": string }], // Empty [] unless a DEPLOYED heroine genuinely perished in combat prose this turn
-    "star_shards_earned": number, // 0 on normal dialogue turns; 5-25 on combat victories, hidden caches, or Master rewards
-    "master_command": string | null, // Optional short Command Seal broadcast from the unseen Master if issued this turn, else null
-    "master_trust_delta": number // -15 to +15 based on clean clears (+trust) vs open defiance or sloppy losses (-trust)
-  } | null`
-      : ""
+    world.prompts.worldUpdatesSchemaFields(worldPromptCtx)
   }
 }
 
@@ -1856,6 +1765,7 @@ ${continueSeedFallback.slice(-2200)}
           const effectiveModelId =
             normalizedRequestedModel === "orchestrated-hybrid" ||
             normalizedRequestedModel === "ooc-two-pass-sonnet" ||
+            normalizedRequestedModel === "single-pass-flash" ||
             !normalizedRequestedModel
               ? "google/gemini-3.5-flash-lite"
               : normalizedRequestedModel === "orchestrated-hybrid-deepseek" ||

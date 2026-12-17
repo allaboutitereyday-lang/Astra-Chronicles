@@ -14,6 +14,7 @@ import {
   isIntimateSceneContext,
   resolveChoiceModelChain,
 } from "@/lib/oocNarrativeEngine";
+import { isWorld } from "@/lib/worlds";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -177,9 +178,7 @@ export async function POST(req: Request) {
     const effectiveRepetitionPenalty = typeof repetition_penalty === "number" ? Math.max(1.0, Math.min(1.4, repetition_penalty)) : 1.12;
 
     const isAshVelvet =
-      storyContext?.id === "ash-and-velvet" ||
-      rawStoryId === "ash-and-velvet" ||
-      storyContext?.contentRating === "adult_18";
+      isWorld(storyContext, "ash-and-velvet") || isWorld({ id: rawStoryId }, "ash-and-velvet");
     const portraitAttire = resolvePortraitAttireLabel(
       playerProfile?.visualDna,
       playerProfile?.visualDescription,
