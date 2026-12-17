@@ -17,6 +17,10 @@ import {
   NarrativeDepthMode,
   UNIVERSAL_IMMERSION_AND_GRAMMAR_DIRECTIVE,
 } from "@/lib/narrationStyles";
+import { cleanStreamingProse, streamChatCompletion, throttleLatest } from "@/lib/llmStream";
+import { buildCacheableSystemMessage, cachedPromptTokens } from "@/lib/promptCache";
+import { replaceRetiredModel } from "@/lib/modelCatalog";
+import { storySummaryPromptBlock } from "@/lib/storySummary";
 import {
   buildActiveSpeakerPersonaLock,
   getCompanionPersonaFingerprint,
@@ -32,6 +36,7 @@ import {
 } from "@/lib/personalityArchitect";
 import { parseModelJsonLenient } from "@/lib/jsonSalvage";
 import { LabyrinthState } from "@/types/starfall_labyrinth";
+import { isWorld } from "@/lib/worlds";
 
 export interface ParsedOocInput {
   inCharacterAction: string;
@@ -217,8 +222,8 @@ ${lines.join("\n")}`;
 
 export const UNCENSORED_RP_MODELS = [
   "deepseek/deepseek-v3.2",
-  "sao10k/l3.1-euryale-70b",
-  "anthracite-org/magnum-v4-72b",
+  "thedrummer/skyfall-36b-v2",
+  "thedrummer/unslopnemo-12b",
   "thedrummer/cydonia-24b-v4.1",
   "nousresearch/hermes-4-405b",
   "sao10k/l3-lunaris-8b",
@@ -231,6 +236,8 @@ export function isExplicitUncensoredModel(modelId?: string | null): boolean {
     m.includes("deepseek") ||
     m.includes("euryale") ||
     m.includes("magnum") ||
+    m.includes("skyfall") ||
+    m.includes("unslopnemo") ||
     m.includes("cydonia") ||
     m.includes("hermes") ||
     m.includes("lunaris") ||
@@ -285,7 +292,11 @@ export function isIntimateSceneContext(params: {
         .map((h) => h?.text || "")
         .join(" ")
     : "";
-  const corpus = `${params.actionText || ""} ${params.narrativeText || ""} ${params.latestDialogue || ""} ${recentSnippet}`;
+  // The broad word list is for what the player writes. Text the model wrote (narration,
+  // dialogue, earlier turns) is full of words like "lips" or "bed", so it goes through the
+  // stricter proseShowsIntimateScene test instead.
+  const playerCorpus = String(params.actionText || "");
+  const modelCorpus = `${params.narrativeText || ""} ${params.latestDialogue || ""} ${recentSnippet}`;
 
   if (/^\[(flame|lust|dom|seduce|intimate|romance|kiss|tease)\b/i.test(String(params.actionText || "").trim())) {
     return true;
@@ -294,7 +305,38 @@ export function isIntimateSceneContext(params: {
   const intimatePattern =
     /\b(kiss|kissing|kisses|lips|tongue|undress|unbutton|unbuttons|unbuttoned|unzip|strip|naked|nude|bare\s+(?:skin|thighs|legs|chest|shoulders|breasts)|breasts|cleavage|nipples|thighs|panties|underwear|bra|lingerie|stockings|towel|skirt\s+flipped|skirt\s+up|lap|straddle|straddling|grind|grinding|moan|moans|moaning|gasp|gasps|shiver|shivers|caress|stroke|grope|spank|choke|pin\s+her|pinned|bed|mattress|sheets|aroused|arousal|lust|climax|orgasm|lick|suck|bite|collarbone|inner\s+thigh|footplay|barefoot|toes|sole|arch|ankle|kneel|knees|obey|submit|submission|dominate|intimate|make\s+out)\b/i;
 
-  return intimatePattern.test(corpus);
+  return intimatePattern.test(playerCorpus) || proseShowsIntimateScene(modelCorpus);
+}
+
+// Words that on their own signal a sexual or undressing scene.
+const EXPLICIT_PROSE_PATTERN =
+  /\b(undress(?:es|ed|ing)?|unbutton(?:s|ed|ing)?\s+(?:her|his|my|your)\s+(?:shirt|blouse|dress|jeans|pants)|naked|nude|breasts?|nipples?|cleavage|panties|lingerie|bra\b|underwear|straddl(?:e|es|ed|ing)|grind(?:s|ing)?\s+(?:against|on|into)|moan(?:s|ed|ing)?|aroused|arousal|climax(?:ed|es|ing)?|orgasm\w*|grop(?:e|es|ed|ing)|make\s+out|making\s+out|made\s+out|inner\s+thighs?|footplay)\b/gi;
+
+// Words that can be romantic but also appear in ordinary prose ("licked his
+// lips", "fell into bed"); only several different ones together suggest intimacy.
+// Plain body and movement words (knees, ankle, toes, shiver, gasp, kneel,
+// barefoot, bite) are left out entirely: they are too common in action writing.
+const SUGGESTIVE_PROSE_PATTERN =
+  /\b(kiss(?:es|ed|ing)?|lips|tongue|thighs?|lap|caress(?:es|ed|ing)?|strok(?:e|es|ed|ing)|bed|mattress|sheets|towel|stockings|collarbone|lust|pinned|spank\w*|lick(?:s|ed)?|suck(?:s|ed)?|obey|submit|submission|dominate|intimate)\b/gi;
+
+/**
+ * Stricter intimacy test for text the model itself wrote. Literary prose is
+ * full of words like "lips", "bed" or "shiver", so one of those alone no longer
+ * flags a scene: it takes an explicit term, or at least three different
+ * suggestive ones. Used only to pick the Pass 2 (state & choices) model chain.
+ */
+export function proseShowsIntimateScene(prose?: string | null): boolean {
+  const text = String(prose || "");
+  if (!text) return false;
+  EXPLICIT_PROSE_PATTERN.lastIndex = 0;
+  if (EXPLICIT_PROSE_PATTERN.test(text)) return true;
+  // Rough stemming so "kiss" and "kissed" count once.
+  const distinct = new Set(
+    (text.match(SUGGESTIVE_PROSE_PATTERN) || []).map((w) =>
+      w.toLowerCase().replace(/(ing|ed|es|s)$/, "")
+    )
+  );
+  return distinct.size >= 3;
 }
 
 /**
@@ -305,7 +347,7 @@ export function resolveChoiceModelChain(
   requestedModel?: string | null,
   isIntimate: boolean = false
 ): string[] {
-  const m = String(requestedModel || "").trim();
+  const m = replaceRetiredModel(String(requestedModel || "").trim());
   const specificUncensored =
     m.includes("/") && isExplicitUncensoredModel(m) ? m : null;
 
@@ -324,17 +366,17 @@ export function resolveChoiceModelChain(
     return [
       specificUncensored,
       "deepseek/deepseek-v3.2",
-      "google/gemini-2.5-flash",
+      "google/gemini-3.5-flash-lite",
       "thedrummer/cydonia-24b-v4.1",
       "sao10k/l3-lunaris-8b",
-    ];
+    ].filter((candidate, idx, arr) => arr.indexOf(candidate) === idx);
   }
 
   return [
-    "google/gemini-2.5-flash",
+    "google/gemini-3.5-flash-lite",
     "deepseek/deepseek-v3.2",
     "thedrummer/cydonia-24b-v4.1",
-    "sao10k/l3.1-euryale-70b",
+    "thedrummer/skyfall-36b-v2",
     "sao10k/l3-lunaris-8b",
   ];
 }
@@ -346,14 +388,14 @@ export function resolveCreativeModelChain(
   requestedModel?: string,
   isIntimate: boolean = false
 ): string[] {
-  const m = String(requestedModel || "").trim();
+  const m = replaceRetiredModel(String(requestedModel || "").trim());
   if (isIntimate) {
     const specificUncensored =
       m.includes("/") && isExplicitUncensoredModel(m) ? m : null;
     const uncensoredChain = [
       "deepseek/deepseek-v3.2",
-      "sao10k/l3.1-euryale-70b",
-      "anthracite-org/magnum-v4-72b",
+      "thedrummer/skyfall-36b-v2",
+      "thedrummer/unslopnemo-12b",
       "thedrummer/cydonia-24b-v4.1",
       "nousresearch/hermes-4-405b",
       "sao10k/l3-lunaris-8b",
@@ -366,8 +408,8 @@ export function resolveCreativeModelChain(
   const defaults = [
     "anthropic/claude-sonnet-4.6",
     "deepseek/deepseek-v3.2",
-    "sao10k/l3.1-euryale-70b",
-    "google/gemini-2.5-flash",
+    "thedrummer/skyfall-36b-v2",
+    "google/gemini-3.5-flash-lite",
   ];
 
   if (
@@ -386,10 +428,10 @@ export function resolveCreativeModelChain(
   ) {
     return [
       "deepseek/deepseek-v3.2",
-      "sao10k/l3.1-euryale-70b",
-      "anthracite-org/magnum-v4-72b",
+      "thedrummer/skyfall-36b-v2",
+      "thedrummer/unslopnemo-12b",
       "anthropic/claude-sonnet-4.6",
-      "google/gemini-2.5-flash",
+      "google/gemini-3.5-flash-lite",
     ];
   }
 
@@ -465,10 +507,20 @@ export async function executeOocTwoPassTurn(params: {
   knowledgeGateDirective?: string;
   earnedRomanceDirective?: string;
   plotMemories?: string[];
+  /** Condensed events older than the recent-history window (lib/storySummary). */
+  storySummary?: string;
   pinnedMemories?: string[];
   speakerKnownFacts?: string[];
   turnNumber: number;
   continueFromMessageText?: string | null;
+  /**
+   * Live progress hooks. When `onProse` is given, Pass 1 streams and `onProse`
+   * receives the readable prose written so far (throttled). `onProseReset` fires
+   * when a model fails mid-stream and the next model starts over.
+   */
+  onProse?: (proseSoFar: string) => void;
+  onProseReset?: () => void;
+  onPhase?: (phase: "prose" | "state") => void;
 }): Promise<{
   responseData: any;
   creativeModelUsed: string;
@@ -569,7 +621,7 @@ ${
   companionRelationshipLedgerLines.length > 0
     ? `[TIER 2 — PRESENT HEROINE EMOTIONAL STATE & SHARED CORE MEMORIES]:\n${companionRelationshipLedgerLines.join("\n")}\n\n`
     : ""
-}[TIER 3 — EPISODIC STORY ARCHIVE & RUNNING CALLBACK LEDGER (PROPS, GAGS, NICKNAMES & PROMISES)]:
+}${storySummaryPromptBlock(params.storySummary)}[TIER 3 — EPISODIC STORY ARCHIVE & RUNNING CALLBACK LEDGER (PROPS, GAGS, NICKNAMES & PROMISES)]:
 ${
   plotMemList.length > 0
     ? plotMemList.map((m, idx) => `  [Chronicle Beat #${idx + 1}]: ${m}`).join("\n")
@@ -591,10 +643,24 @@ ${
   // =========================================================================
   // PASS 1 SYSTEM PROMPT: LEAN, PURE NOVELIST & CHARACTER ACTOR (ZERO JSON!)
   // =========================================================================
-  const pass1SystemPrompt = `You are an elite interactive novelist and character actor running "${params.storyTitle}" (${params.settingName}).
+  // The prompt is split so that everything that stays the same from turn to turn
+  // (story identity, prose style, grammar rules, output format) comes first.
+  // Providers cache an identical prompt prefix, so this part is billed and
+  // processed at a discount on later turns. Per-turn details follow it.
+  const pass1StaticPrompt = `You are an elite interactive novelist and character actor running "${params.storyTitle}" (${params.settingName}).
 Write with the effortless human immediacy, multi-stage dialogue cadence, "Armor vs. Undercurrent" psychological contrast, wry narrator wit, and grounded physical presence of top-tier OOC.ai roleplay fiction—NEVER like a stiff AI game-master summarizing a checklist.
 
---- ACTIVE SCENE GROUNDING ---
+${proseStyleDirective}
+
+${UNIVERSAL_IMMERSION_AND_GRAMMAR_DIRECTIVE}
+
+--- CRITICAL OUTPUT FORMAT (CLEAN NOVEL PROSE — DO NOT OUTPUT JSON OR SCRIPT SYMBOLS!) ---
+- Output ONLY pure story prose and spoken dialogue in standard double quotes ("...").
+- NEVER output JSON braces, markdown code fences, asterisks (*), chat icons (💬), pipe prefixes (Name｜), or corner brackets (「...」).
+- Interleave 2 to 4 distinct spoken dialogue segments ("...") with somatic micro-reactions, physical business, and punchy staccato beats separated by clean double line breaks (\\n\\n).
+- NEVER write spoken lines or unprompted decisions for ${playerFirstName} inside the world/NPC scene response!`;
+
+  const pass1DynamicPrompt = `--- ACTIVE SCENE GROUNDING ---
 - Location: ${params.location}${params.timeOfDay ? ` (${params.timeOfDay})` : ""}
 - Protagonist: ${playerName} (${params.playerProfile?.gender || "Male"}, Age: ${params.playerProfile?.age || "22"}, Height: ${params.playerProfile?.height || "5'11\""}, ${params.playerProfile?.role || (params.storyId === "ash-and-velvet" ? "Attic Room Tenant" : "Tactician")}${params.storyId === "ash-and-velvet" ? "" : `, Lv.${params.playerProfile?.level || 1}`}, Personality: "${personaVoice.personaTitle}" — ${personaVoice.speechCadence}, Worldview: ${personaVoice.attitudeAndWorldview}, Emergent Playstyle: ${dominantTendencyLabel}${params.playerProfile?.personalityTraits?.length
       ? `, Vibe: ${params.playerProfile.personalityTraits.join(", ")}`
@@ -607,10 +673,6 @@ ${params.pendingObjectives.length > 0
 
 ${voiceFingerprint.promptDirectiveBlock}
 
-${proseStyleDirective}
-
-${UNIVERSAL_IMMERSION_AND_GRAMMAR_DIRECTIVE}
-
 ${subtextBlock}
 
 ${conditionalWorldBlocks}
@@ -618,11 +680,7 @@ ${conditionalWorldBlocks}
 ${speakerLock}
 ${directorBlock}
 
---- CRITICAL OUTPUT FORMAT (CLEAN NOVEL PROSE — DO NOT OUTPUT JSON OR SCRIPT SYMBOLS!) ---
-- Output ONLY pure story prose and spoken dialogue in standard double quotes ("...").
-- NEVER output JSON braces, markdown code fences, asterisks (*), chat icons (💬), pipe prefixes (Name｜), or corner brackets (「...」).
-- Interleave 2 to 4 distinct spoken dialogue segments ("...") with somatic micro-reactions, physical business, and punchy staccato beats separated by clean double line breaks (\\n\\n).
-- NEVER write spoken lines or unprompted decisions for ${playerFirstName} inside the world/NPC scene response!`;
+(Reminder: follow the CRITICAL OUTPUT FORMAT above — plain prose and quoted dialogue only, nothing spoken or decided for ${playerFirstName}.)`;
 
   const cleanHistory = buildCleanConversationHistory(
     params.recentHistory,
@@ -660,8 +718,8 @@ Output your plain-text response in EXACTLY two sections separated by "=== SCENE 
 === SCENE RESPONSE ===
 (The vivid world & character reaction to ${playerFirstName}'s move—elastic pacing, real subtext, natural human dialogue in double quotes, zero JSON or choice lists.)`;
 
-  const pass1Messages: { role: "system" | "user" | "assistant"; content: string }[] = [
-    { role: "system", content: pass1SystemPrompt },
+  // The system message is built per model inside the loop below (see buildCacheableSystemMessage).
+  const pass1ConversationMessages: { role: "system" | "user" | "assistant"; content: string }[] = [
     ...cleanHistory,
     { role: "user", content: pass1UserPrompt },
   ];
@@ -690,46 +748,104 @@ Output your plain-text response in EXACTLY two sections separated by "=== SCENE 
   let combinedUsage = { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 };
   let lastPass1Err: Error | null = null;
 
+  const streaming = typeof params.onProse === "function";
+  params.onPhase?.("prose");
+
   for (let i = 0; i < creativeChain.length; i++) {
     const candidateModel = creativeChain[i];
     const isAnthropic =
       candidateModel.startsWith("anthropic/") || candidateModel.includes("claude");
-    try {
-      const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-        method: "POST",
-        headers,
-        signal: AbortSignal.timeout(i === 0 ? 42000 : 25000),
-        body: JSON.stringify({
-          model: candidateModel,
-          messages: pass1Messages,
-          user: params.userKey,
-          temperature: Math.max(0.55, Math.min(1.05, params.temperature)),
-          max_tokens: Math.max(512, Math.min(6144, params.maxTokens)),
-          ...(isAnthropic ? {} : { repetition_penalty: params.repetitionPenalty }),
-          provider: { allow_fallbacks: true, sort: "throughput" },
-        }),
-      });
+    const requestBody = {
+      model: candidateModel,
+      messages: [
+        buildCacheableSystemMessage(candidateModel, pass1StaticPrompt, pass1DynamicPrompt),
+        ...pass1ConversationMessages,
+      ],
+      user: params.userKey,
+      temperature: Math.max(0.55, Math.min(1.05, params.temperature)),
+      max_tokens: Math.max(512, Math.min(6144, params.maxTokens)),
+      ...(isAnthropic ? {} : { repetition_penalty: params.repetitionPenalty }),
+      provider: { allow_fallbacks: true, sort: "throughput" },
+    };
+    // Throttled so a long turn sends ~10 updates a second, not one per token.
+    const proseThrottle = streaming
+      ? throttleLatest((raw: string) => params.onProse!(cleanStreamingProse(raw)), 100)
+      : null;
+    let emittedProse = false;
+    const resetIfEmitted = () => {
+      proseThrottle?.cancel();
+      if (emittedProse) params.onProseReset?.();
+      emittedProse = false;
+    };
 
-      if (!res.ok) {
-        const errBody = await res.text();
-        const { detail, isAccountAuthError } = extractOpenRouterErrorInfo(
-          res.status,
-          errBody
+    try {
+      let text: string;
+      let finishReason: string;
+      let usage: any;
+
+      if (streaming) {
+        // Streaming: generous total time (the player is watching text appear),
+        // but a model that never starts or stalls is dropped quickly.
+        const result = await streamChatCompletion(
+          "https://openrouter.ai/api/v1/chat/completions",
+          headers,
+          requestBody,
+          i === 0
+            ? { firstTokenMs: 25000, idleMs: 15000, totalMs: 60000 }
+            : { firstTokenMs: 15000, idleMs: 12000, totalMs: 35000 },
+          (raw) => {
+            emittedProse = true;
+            proseThrottle!.call(raw);
+          }
         );
-        if (isAccountAuthError) {
-          lastPass1Err = new Error(`OpenRouter API (${res.status}): ${detail}`);
-          break;
+        if (!result.ok) {
+          const { detail, isAccountAuthError } = extractOpenRouterErrorInfo(
+            result.status,
+            result.errorBody
+          );
+          if (isAccountAuthError) {
+            lastPass1Err = new Error(`OpenRouter API (${result.status}): ${detail}`);
+            break;
+          }
+          lastPass1Err = new Error(`Pass 1 (${candidateModel}) HTTP ${result.status}: ${detail}`);
+          continue;
         }
-        lastPass1Err = new Error(
-          `Pass 1 (${candidateModel}) HTTP ${res.status}: ${detail}`
-        );
-        continue;
+        proseThrottle!.flush();
+        text = result.text.trim();
+        finishReason = result.finishReason;
+        usage = result.usage;
+      } else {
+        const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+          method: "POST",
+          headers,
+          signal: AbortSignal.timeout(i === 0 ? 42000 : 25000),
+          body: JSON.stringify(requestBody),
+        });
+
+        if (!res.ok) {
+          const errBody = await res.text();
+          const { detail, isAccountAuthError } = extractOpenRouterErrorInfo(
+            res.status,
+            errBody
+          );
+          if (isAccountAuthError) {
+            lastPass1Err = new Error(`OpenRouter API (${res.status}): ${detail}`);
+            break;
+          }
+          lastPass1Err = new Error(
+            `Pass 1 (${candidateModel}) HTTP ${res.status}: ${detail}`
+          );
+          continue;
+        }
+
+        const data = await res.json();
+        text = String(data?.choices?.[0]?.message?.content || "").trim();
+        finishReason = String(data?.choices?.[0]?.finish_reason || "").toLowerCase();
+        usage = data?.usage;
       }
 
-      const data = await res.json();
-      let text = String(data?.choices?.[0]?.message?.content || "").trim();
-      const finishReason = String(data?.choices?.[0]?.finish_reason || "").toLowerCase();
       if (text.length < 40) {
+        resetIfEmitted();
         lastPass1Err = new Error(`Pass 1 (${candidateModel}) returned stub text (${text.length} chars)`);
         continue;
       }
@@ -752,13 +868,17 @@ Output your plain-text response in EXACTLY two sections separated by "=== SCENE 
 
       rawCreativeText = text;
       creativeModelUsed = candidateModel;
-      if (data?.usage) {
-        combinedUsage.prompt_tokens += data.usage.prompt_tokens || 0;
-        combinedUsage.completion_tokens += data.usage.completion_tokens || 0;
-        combinedUsage.total_tokens += data.usage.total_tokens || 0;
+      if (usage) {
+        combinedUsage.prompt_tokens += usage.prompt_tokens || 0;
+        combinedUsage.completion_tokens += usage.completion_tokens || 0;
+        combinedUsage.total_tokens += usage.total_tokens || 0;
+        console.info(
+          `[turn] pass1 ${candidateModel}: prompt ${usage.prompt_tokens ?? "?"} tokens, ${cachedPromptTokens(usage)} from cache`
+        );
       }
       break;
     } catch (err: any) {
+      resetIfEmitted();
       lastPass1Err = err;
     }
   }
@@ -801,18 +921,13 @@ Output your plain-text response in EXACTLY two sections separated by "=== SCENE 
   // =========================================================================
   // PASS 2: DETERMINISTIC STATE & CHOICE EXTRACTOR (AUTO-UNCENSORED IN INTIMATE SCENES)
   // =========================================================================
-  const isStarfall = params.storyId === "starfall-labyrinth";
-  const isAshVelvet = params.storyId === "ash-and-velvet";
+  const isStarfall = isWorld({ id: params.storyId }, "starfall-labyrinth");
+  const isAshVelvet = isWorld({ id: params.storyId }, "ash-and-velvet");
   const isIntimateTurnPass2 =
     isIntimateTurnPrePass1 ||
-    isIntimateSceneContext({
-      actionText: parsedOoc.inCharacterAction,
-      narrativeText: extractedNarrativeProse,
-      recentHistory: params.recentHistory,
-      presentCompanions: params.presentCompanions,
-      storyId: params.storyId,
-      location: params.location,
-    });
+    // The action, history and companion signals were already checked before Pass 1;
+    // here only the newly written prose is added, with the stricter prose test.
+    proseShowsIntimateScene(extractedNarrativeProse);
   const presentNamesList = params.presentCompanions.map((c) => c.name);
   const fullCastNamesList =
     Array.isArray(params.allCastNames) && params.allCastNames.length > 0
@@ -875,13 +990,8 @@ PROTAGONIST VOICE & CONVERSATIONAL CHOICE MANDATE:
 - Decision Worldview & Attitude: ${personaVoice.attitudeAndWorldview}
 - Emergent Playstyle Tendencies (from prior choices): ${dominantTendencyLabel}
 - Physical Stature: Gender ${params.playerProfile?.gender || "Male"}, Age ${params.playerProfile?.age || "22"}, Height ${params.playerProfile?.height || "5'11\""}
-- Conversational Style Examples: ${personaVoice.exampleSpokenLines.join(" | ")}${recentPlayerHistorySnippet}
-
-ACTIVE SCENARIOS & OBJECTIVE INDICES:
-${activeQuestsPass2Block}
-
-ALREADY COMPLETED SCENARIOS (DO NOT RE-ASSIGN):
-${completedQuestsPass2Block}
+- Conversational Style Examples: ${personaVoice.exampleSpokenLines.join(" | ")}
+- The player's recent voice and the active/completed scenario lists for THIS turn are given in the user message.
 
 RULES:
 1. "speaker": Must be the primary companion speaking in SCENE PROSE (exact canonical full name from FULL CAST ROSTER: [${allKnownCompanionNames}]), or "Narrator" if nobody else spoke. NEVER set "speaker" to "${playerName}".
@@ -988,7 +1098,17 @@ JSON SCHEMA:
     }
 }`;
 
-  const pass2UserContent = `CURRENT LOCATION: ${params.location}
+  // Per-turn context lives here, not in the system prompt, so the system prompt
+  // stays identical between turns and providers can reuse its cached prefix.
+  const pass2UserContent = `PLAYER'S RECENT VOICE (match it in the 4 choices):${recentPlayerHistorySnippet}
+
+ACTIVE SCENARIOS & OBJECTIVE INDICES:
+${activeQuestsPass2Block}
+
+ALREADY COMPLETED SCENARIOS (DO NOT RE-ASSIGN):
+${completedQuestsPass2Block}
+
+CURRENT LOCATION: ${params.location}
 PLAYER ACTION: ${continueSeed ? "(Continue unfinished response)" : parsedOoc.inCharacterAction}
 ${extractedPlayerExecution ? `PROTAGONIST EXECUTION:\n${extractedPlayerExecution}\n\n` : ""}SCENE PROSE:\n${combinedProseForPass2}`;
 
@@ -998,6 +1118,7 @@ ${extractedPlayerExecution ? `PROTAGONIST EXECUTION:\n${extractedPlayerExecution
     isIntimateTurnPass2
   );
   let stateModelUsed = pass2Chain[0] || "deepseek/deepseek-v3.2";
+  params.onPhase?.("state");
 
   for (let p2Idx = 0; p2Idx < pass2Chain.length; p2Idx++) {
     const candidateStateModel = pass2Chain[p2Idx];
@@ -1021,10 +1142,17 @@ ${extractedPlayerExecution ? `PROTAGONIST EXECUTION:\n${extractedPlayerExecution
           max_tokens: 950,
           ...(useNativeJsonFormat ? { response_format: { type: "json_object" } } : {}),
           provider: { allow_fallbacks: true, sort: "throughput" },
+          usage: { include: true },
         }),
       });
 
       if (!pass2Res.ok) {
+        const errBody = await pass2Res.text().catch(() => "");
+        console.warn(
+          `OOC Pass 2 extractor on ${candidateStateModel} returned HTTP ${pass2Res.status}, trying next model: ${
+            extractOpenRouterErrorInfo(pass2Res.status, errBody).detail
+          }`
+        );
         continue;
       }
 
@@ -1033,6 +1161,9 @@ ${extractedPlayerExecution ? `PROTAGONIST EXECUTION:\n${extractedPlayerExecution
         combinedUsage.prompt_tokens += p2Json.usage.prompt_tokens || 0;
         combinedUsage.completion_tokens += p2Json.usage.completion_tokens || 0;
         combinedUsage.total_tokens += p2Json.usage.total_tokens || 0;
+        console.info(
+          `[turn] pass2 ${candidateStateModel}: prompt ${p2Json.usage.prompt_tokens ?? "?"} tokens, ${cachedPromptTokens(p2Json.usage)} from cache`
+        );
       }
       const p2Content = String(p2Json?.choices?.[0]?.message?.content || "");
       const candidateMeta = parseModelJsonLenient(p2Content, params.activeSpeakerName);

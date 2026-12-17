@@ -6,6 +6,7 @@
 import { PlayerStats, ActiveStoryClashState, EnemyCombatIntent } from "@/types/story";
 import { QuestDifficulty } from "@/types/system";
 import { generateProceduralMonsterSvg } from "./proceduralArt";
+import { isWorld } from "@/lib/worlds";
 
 export interface VitalsConditionEvaluation {
   hp: number;
@@ -36,7 +37,7 @@ export function evaluatePlayerVitalsCondition(
   storyContext?: { id?: string } | string | null
 ): VitalsConditionEvaluation {
   const storyId = typeof storyContext === "string" ? storyContext : storyContext?.id;
-  const isPortSolaris = storyId === "port-solaris";
+  const isPortSolaris = isWorld({ id: storyId }, "port-solaris");
 
   const maxHp = Math.max(1, stats?.maxHp ?? 100);
   const hp = Math.max(0, Math.min(maxHp, stats?.hp ?? maxHp));
@@ -262,7 +263,7 @@ export function inferFallbackVitalsDelta(params: {
   } = params;
 
   const storyId = typeof storyContext === "string" ? storyContext : storyContext?.id;
-  const isPortSolaris = explicitPortSolaris ?? storyId === "port-solaris";
+  const isPortSolaris = explicitPortSolaris ?? isWorld({ id: storyId }, "port-solaris");
 
   let hpChange = typeof reportedHpChange === "number" && !isNaN(reportedHpChange) ? Math.round(reportedHpChange) : 0;
   let mpChange = typeof reportedMpChange === "number" && !isNaN(reportedMpChange) ? Math.round(reportedMpChange) : 0;

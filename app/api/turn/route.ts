@@ -1,5 +1,11 @@
 import { NextResponse } from "next/server";
+import { rateLimit } from "@/lib/rateLimit";
 import { validateUserKey, recordUserTurn } from "@/lib/userAccess";
+import { RETIRED_MODEL_REPLACEMENTS } from "@/lib/modelCatalog";
+import { resolveWorld } from "@/lib/worlds";
+import { sanitizeTurnResponse } from "@/lib/turnStateSchema";
+import { resolveTurnLoot } from "@/lib/lootRules";
+import { storySummaryPromptBlock } from "@/lib/storySummary";
 import { evaluateRelicSynergies, buildSynergyPromptDirective } from "@/lib/relicSynergies";
 import { getNarrationProseDirective, NarrativeDepthMode } from "@/lib/narrationStyles";
 import {
@@ -120,19 +126,16 @@ export const runtime = "nodejs";
 export const maxDuration = 90;
 
 const FALLBACK_MODELS = [
-  "google/gemini-2.5-flash",
+  "google/gemini-3.5-flash-lite",
   "deepseek/deepseek-v3.2",
   "thedrummer/cydonia-24b-v4.1",
-  "sao10k/l3.1-euryale-70b",
-  "anthracite-org/magnum-v4-72b",
+  "thedrummer/skyfall-36b-v2",
+  "thedrummer/unslopnemo-12b",
   "sao10k/l3-lunaris-8b",
 ];
 
-const LEGACY_MODEL_MIGRATIONS: Record<string, string> = {
-  "nousresearch/hermes-3-llama-3.1-70b": "nousresearch/hermes-4-405b",
-  "nousresearch/hermes-3-llama-3.1-405b": "nousresearch/hermes-4-405b",
-  "deepseek/deepseek-chat": "deepseek/deepseek-v3.2",
-};
+// Saved settings may still name a model OpenRouter has retired; see lib/modelCatalog.ts.
+const LEGACY_MODEL_MIGRATIONS: Record<string, string> = RETIRED_MODEL_REPLACEMENTS;
 
 /**
  * Only enable OpenRouter `response_format: { type: "json_object" }` on models with native
@@ -156,10 +159,85 @@ function getModelMaxTokens(model: string, baseMaxTokens: number): number {
   return Math.min(baseMaxTokens, 6144);
 }
 
+/** Live progress hooks used when the client asks for a streamed turn. */
+interface TurnLiveHooks {
+  onProse: (proseSoFar: string) => void;
+  onProseReset: () => void;
+  onPhase: (phase: "prose" | "state" | "finishing") => void;
+}
+
+/**
+ * POST /api/turn
+ *
+ * Default: returns the finished turn as JSON (unchanged behaviour).
+ * With `stream: true` in the body: returns `application/x-ndjson`, one JSON event per line:
+ *   {"type":"phase","phase":"prose"|"state"|"finishing"}
+ *   {"type":"prose","text":"...prose written so far..."}   (repeated, each replaces the last)
+ *   {"type":"reset"}                                        (a model failed mid-way; discard prose)
+ *   {"type":"final","status":200,"data":{...same JSON as the non-streamed reply...}}
+ * The `final` event is always the last line, including for errors (non-200 status).
+ */
 export async function POST(req: Request) {
+  const limited = rateLimit(req, "turn", req.headers.get("x-user-key"));
+  if (limited) return limited;
+  let body: any;
+  try {
+    body = await req.json();
+  } catch {
+    return NextResponse.json({ error: "Request body must be JSON." }, { status: 400 });
+  }
+
+  if (body?.stream !== true) {
+    return handleTurn(req, body);
+  }
+
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      let closed = false;
+      const send = (event: Record<string, unknown>) => {
+        if (closed) return;
+        try {
+          controller.enqueue(encoder.encode(JSON.stringify(event) + "\n"));
+        } catch {
+          closed = true; // client went away; keep computing so usage is still recorded
+        }
+      };
+
+      // Keeps proxies from closing the connection during the silent state pass.
+      const heartbeat = setInterval(() => send({ type: "ping" }), 10000);
+      try {
+        const res = await handleTurn(req, body, {
+          onProse: (text) => send({ type: "prose", text }),
+          onProseReset: () => send({ type: "reset" }),
+          onPhase: (phase) => send({ type: "phase", phase }),
+        });
+        const data = await res.json().catch(() => ({ error: "Failed to read turn result." }));
+        send({ type: "final", status: res.status, data });
+      } catch (err: any) {
+        send({ type: "final", status: 500, data: { error: err?.message || "Failed to process turn." } });
+      } finally {
+        clearInterval(heartbeat);
+        if (!closed) {
+          closed = true;
+          controller.close();
+        }
+      }
+    },
+  });
+
+  return new Response(stream, {
+    headers: {
+      "Content-Type": "application/x-ndjson; charset=utf-8",
+      "Cache-Control": "no-cache, no-transform",
+      "X-Accel-Buffering": "no",
+    },
+  });
+}
+
+async function handleTurn(req: Request, body: any, live?: TurnLiveHooks): Promise<Response> {
   try {
     const headerKey = req.headers.get("x-user-key");
-    const body = await req.json();
 
     const {
       action,
@@ -170,6 +248,7 @@ export async function POST(req: Request) {
       playerAvatarBase64,
       narrationStyle,
       plotMemories = [],
+      storySummary = "",
       recentHistory = [],
       userAccessKey,
       systemState,
@@ -270,15 +349,18 @@ export async function POST(req: Request) {
     const rawPhysicallyPresentCompanions = (partyMembers || []).filter(
       (c: any) => Boolean(c?.isPresent) && !isHeroineFallen(c)
     );
-    const isAshVelvetStoryEarly =
-      storyContext?.id === "ash-and-velvet" || storyContext?.contentRating === "adult_18";
-    const avDestLocation = isAshVelvetStoryEarly
+    // World-specific rules live in lib/worlds; the flags below gate the world engines.
+    const world = resolveWorld(storyContext);
+    const isPortSolarisStory = world.id === "port-solaris";
+    const isStarfallStory = world.id === "starfall-labyrinth";
+    const isAshVelvetStory = world.id === "ash-and-velvet";
+    const avDestLocation = isAshVelvetStory
       ? resolveAshVelvetDestinationFromAction(String(action || ""), gameState?.location || "")
       : null;
     const avEffectiveTurnLocation =
       avDestLocation || gameState?.location || "Clara's Kitchen & Living Room";
 
-    const avLockedIntimateNames: string[] = isAshVelvetStoryEarly
+    const avLockedIntimateNames: string[] = isAshVelvetStory
       ? rawPhysicallyPresentCompanions
           .filter((c: any) => {
             const m = resolveHeroineMeters(c);
@@ -297,7 +379,7 @@ export async function POST(req: Request) {
           .map((c: any) => String(c.name))
       : [];
 
-    const avPreTurnScheduleEval = isAshVelvetStoryEarly
+    const avPreTurnScheduleEval = isAshVelvetStory
       ? evaluateAshVelvetClockAndScheduleTick(
           playerProfile?.ashVelvetState || createInitialAshVelvetState(undefined, playerProfile?.gold ?? 65),
           {
@@ -323,14 +405,14 @@ export async function POST(req: Request) {
       : null;
 
     const avScheduledInRoomNames: string[] =
-      isAshVelvetStoryEarly && avPreTurnScheduleEval
+      isAshVelvetStory && avPreTurnScheduleEval
         ? Object.entries(avPreTurnScheduleEval.nextState.heroineLocations)
             .filter(([, room]) => locationsMatchAshVelvet(room, avEffectiveTurnLocation))
             .map(([hName]) => hName)
         : [];
 
     const physicallyPresentCompanions = (() => {
-      if (!isAshVelvetStoryEarly || !avPreTurnScheduleEval) {
+      if (!isAshVelvetStory || !avPreTurnScheduleEval) {
         return rawPhysicallyPresentCompanions;
       }
       if (avDestLocation) {
@@ -725,7 +807,7 @@ The interaction between ${playerProfile.name} and ${sanitizedContextSpeaker} car
       }
     }
 
-    const plausibilityCapabilityDirective = isAshVelvetStoryEarly
+    const plausibilityCapabilityDirective = isAshVelvetStory
       ? ""
       : buildPlausibilityCapabilityEnvelope(
           playerProfile,
@@ -739,10 +821,6 @@ The interaction between ${playerProfile.name} and ${sanitizedContextSpeaker} car
       gameState.location
     );
 
-    const isPortSolarisStory = storyContext?.id === "port-solaris";
-    const isStarfallStory = storyContext?.id === "starfall-labyrinth";
-    const isAshVelvetStory =
-      storyContext?.id === "ash-and-velvet" || storyContext?.contentRating === "adult_18";
     const ashVelvetDirective = isAshVelvetStory
       ? buildAshVelvetPromptDirective({
           houseState: avPreTurnScheduleEval?.nextState || playerProfile?.ashVelvetState || null,
@@ -1159,6 +1237,7 @@ The interaction between ${playerProfile.name} and ${sanitizedContextSpeaker} car
         speakerKnowsPlayerName: activeSpeakerKnowledge.knowsName,
       });
 
+      const worldPromptCtx = { playerName: playerProfile.name, playerFirstName };
       const systemPrompt = `You are the Game Master, Narrator, and World Engine for "${storyTitle}", an interactive visual novel set in ${settingName}.
 
 ${isPortSolarisStory ? portSolarisDirective + "\n\n" : ""}${isStarfallStory ? starfallDirective + "\n\n" : ""}${isAshVelvetStory ? ashVelvetDirective + "\n\n" : ""}${getNarrationProseDirective(effectiveTone, effectiveNarrativeDepth)}
@@ -1186,25 +1265,7 @@ ${companionDossiers}
    "[Tone/Action]: 'Natural conversational spoken line in player voice' + concrete physical action"
    Examples:
    ${
-     isPortSolarisStory
-       ? `- "[Culinary/Flair]: 'Give me two minutes at the stove—I'll let the plate do the talking.' Fire up the flat-top range to plate a midnight comfort special."
-   - "[Banter/Pushback]: 'Whoa, wait—you're seriously leaning on Article 6 Clause 6B right now?' Lean across the bar with an amused grin to call her bluff."
-   - "[Heart-to-Heart/Deepen]: 'Okay, drop the clipboard for a second—what's actually bugging you?' Pour two chilled glasses and catch her eye."
-   - "[Article 9/Wager]: 'Alright, let's settle this properly—Sunset Rambla taste-off, winner calls the shots.' Ring the brass ship's bell cleanly."`
-       : isStarfallStory
-       ? `- "[Meta-Knowledge/Callout]: 'Hey, step behind that cracked left pillar—two seconds, hurry.' Pull the squad clear right before the boss's breath sweep."
-   - "[Guard/Protect]: 'Hold on, I've got your left—don't move!' Step in cleanly to intercept the flanking hound's lunge before it touches Pia."
-   - "[Loophole/Bold]: 'Wait—the side culvert counts for the timer, doesn't it?' Motion the squad into the drainage tunnel to beat the Master's clock safely."
-   - "[Move/Transition]: 'Everybody grab breath—let's head back through the ring to Star Gate Plaza.' Lead the squad cleanly back to the lobby to regroup."`
-       : isAshVelvetStory
-       ? `- "[Tease/Flirt]: 'Careful, keep standing in the hallway like that and I'll forget my manners.' Lean against the doorframe with an easy smirk and hold her gaze."
-   - "[Honest/Vulnerable]: 'Didn't sleep much—figured coffee was better than staring at the ceiling.' Sit beside her on the counter stool and let your shoulder brush hers."
-   - "[Nightlife/Bold]: 'Pour two more and tell me who's pissing you off tonight.' Slide a neat glass across the dive bar top and step between her and the loud regular."
-   - "[Boundary/Steady]: 'Hey—breathe. Nobody's kicking this door in tonight, I've got you.' Catch her hand gently and guide her back inside off the rain-soaked patio."`
-       : `- "[Combat/Aggressive]: 'Alright, let's end this before they regroup!' Step forward and drive your blade toward the beast's exposed flank."
-   - "[Arcana/Analytical]: 'Hold on—look at how that rune flickers.' Channel ether into your palm to trace the flaw in the containment ward."
-   - "[Subterfuge/Cunning]: 'Keep 'em talking for ten seconds—I've got the lock.' Slip into the perimeter shadows toward the cargo vault."
-   - "[Inquire/Direct]: 'Okay, skip the act—what does your house actually want here?' Lower your weapon an inch and meet her gaze straight on."`
+     world.prompts.choiceExamples(worldPromptCtx)
    }
    Keep spoken lines casual, natural, and tuned to ${playerFirstName}'s actual speaking style (use contractions, everyday rhythm, zero stiff/courtroom speeches).
 6. Narrative Prose, Grammar & Strict Plain-Text JSON Formatting:
@@ -1214,19 +1275,11 @@ ${companionDossiers}
    - STRICT NEGATIVE CONSTRAINT: NEVER end "narrative_text" with meta-narration or question clichés such as "The choice of what happens next hangs in the balance", "What will you do next?", "The choice is yours", or "Only time will tell". Conclude cleanly and naturally on an active sensory beat, spoken dialogue line, or environmental detail.
    - ZERO INLINE MARKDOWN IN PROSE: DO NOT output Markdown asterisks (*italics* or **bold**), underscores, headers (#), or Markdown tables inside "narrative_text" or "player_execution". Output clean, publication-grade plain text paragraphs separated by "\\n\\n". Place any LitRPG system / tactical readout strings inside "mechanics" or "system_updates.system_announcement".
    - NATURAL HUMAN PROSE — NO CATALOG LABELS OR FULL-NAME REPETITION: Write like a human novelist, never like an RPG database dump. Refer to characters by their first name (${
-     isPortSolarisStory
-       ? `"${playerFirstName}", "Seraphina", "Mia", "Colette", "Vivienne", "Pippa", "Kaede", "Roxy", "Chloe", "Nadia", "Zuri"`
-       : isAshVelvetStory
-       ? `"${playerFirstName}", "Clara", "Hannah", "Brianna", "Sierra", "Chloe"`
-       : `"${playerFirstName}", "Cassia", "Beatrix", "Ysolde", "Kestrel"`
+     world.prompts.characterFirstNames(worldPromptCtx)
    }) or pronouns—never repeat full first+last names or inline rank numbers. Never paste capitalized UI item labels (${
-     isPortSolarisStory
-       ? `"Damascus Chef's Santoku", "Rolled-Sleeve Linen Proprietor Shirt"`
-       : `"Notched Chancellery Longsword", "Shadow-Weave Syndicate Jacket"`
+     world.prompts.itemLabelExamples(worldPromptCtx)
    }) or full map headers (${
-     isPortSolarisStory
-       ? `"Driftwood Cove (The Stray Anchor)"`
-       : `"Stratum I: The Sunken Cloisters"`
+     world.prompts.mapHeaderExample(worldPromptCtx)
    }) into narrative sentences; describe tools, clothing, techniques, and rooms naturally.
    - PARAGRAPHING & DEPTH: Structure "narrative_text" into ${paragraphSpecLabel} separated by clean double line breaks ("\\n\\n"). Interleave multiple distinct spoken dialogue segments with physical choreography, psychological subtext, and atmospheric detail.
 7. Anti-Sycophancy, Realistic Composure & Tone Rigidity (MANDATORY):
@@ -1235,57 +1288,11 @@ ${companionDossiers}
    - At <50% Favor, heroines keep their composure, critique flaws honestly, challenge presumptuous behavior, and require sustained proof before yielding even a grudging nod of respect.
    - If the player suggests a foolish, dangerous, or poorly reasoned action, companions MUST object, criticize, or offer sharp reality checks according to their persona.
 8. ${
-  isPortSolarisStory
-    ? `Article 9 Turf Showdown Escalation Directive ("story_clash"):
-   - CASUAL BANTER, PREP & TASTINGS DO NOT TRIGGER FORMAL SHOWDOWNS:
-     Ordinary café shifts, flirting, or verbal sparring MUST keep "state_updates.story_clash": null.
-   - WHEN AN OFFICIAL ARTICLE 9 SHOWDOWN BEGINS ("story_clash.isActive": true):
-     Set "story_clash.isActive": true ONLY when the player or a rival explicitly initiates a formal, binding Article 9 Turf Showdown (e.g. Culinary Clash, Mixology Rush, VIP Audit Debate, Beach Volleyball, or Dojo Pier Kendo Exhibition). All Port Solaris showdowns are strictly non-lethal contests of Composure, Hype, and Cool!`
-    : `Hostile Encounter Escalation & Combat Detection Directive ("story_clash"):
-   - PROXIMITY, OBSERVATION, STEALTH & STANDOFFS MUST NEVER TRIGGER COMBAT:
-     Merely observing an adversary, spotting guards on patrol, tailing a creature, hiding from an abomination, speaking during a tense armed standoff, sizing up an enemy, or sneaking past sentinels MUST NEVER set "state_updates.story_clash.isActive": true.
-     In these turns, keep "story_clash": null so the player retains narrative agency (to stealth past, negotiate, investigate, retreat, or cast prep buffs).
-   - WHEN COMBAT HAS ACTIVELY STARTED ("story_clash.isActive": true):
-     ONLY set "story_clash.isActive": true when:
-     1. The player explicitly initiates an attack or offensive action (e.g. "[Combat/Aggressive]", swinging a weapon, casting offensive magic, shooting), OR
-     2. An enemy explicitly executes an unavoidable lethal ambush, lunge, or physical melee charge where physical blows are actively struck and exchanged this turn.`
+  world.prompts.encounterDirective(worldPromptCtx)
 }
 
 ${
-  isPortSolarisStory
-    ? `--- ABSOLUTE SYSTEM DIRECTIVE: PORT SOLARIS REAL STAKES (NON-LETHAL AUDIT, SCANDAL & COMPOSURE CONSEQUENCES) ---
-DO NOT SAFEGUARD THE PROTAGONIST FROM EMBARRASSMENT OR FINANCIAL BLUNDERS:
-1. ALLOW REAL CULINARY, SOCIAL & BUSINESS MISTAKES:
-   - Under Port Solaris Charter Article 3A, lethal violence is strictly non-existent ("death_event" MUST ALWAYS BE null).
-   - However, if the player makes a foolish, arrogant, or sloppy move (serving burnt food, citing a fake Charter Article, wearing another girl's Keepsake on a date, or botching a VIP audit), apply real coastal consequences: sharp heroine pushback, Composure loss, Scandal Heat spikes in "The Solaris Siren", or audit fines.
-2. QUEST & WAGER FAILURES ARE CANON:
-   - If an active quest or Article 9 wager objective is ruined by the player's blunders, mark the quest as "failed" in "system_updates.quest_updates" and narrate the comedic or financial fallout (e.g. washing dishes for a week, buying parfaits for the Breakers Union, or losing ground on the 30-day Star Audit).`
-    : isStarfallStory
-    ? `--- ABSOLUTE SYSTEM DIRECTIVE: STARFALL LABYRINTH PERMADEATH & FINAL GAME OVER ---
-REMOVE ALL ARTIFICIAL PLOT ARMOR — COVENANT VI IS IN EFFECT:
-1. DEPLOYED HEROINE PERMADEATH ("starfall_updates.hero_casualties"):
-   - Smart tactical play, meta-knowledge callouts, and protective formations KEEP YOUR SQUAD ALIVE.
-   - However, if the player executes a genuinely suicidal blunder inside a lethal combat floor or Gate Boss arena (ignoring a boss telegraph, using a wounded teammate as unshielded bait, or rushing a Gate Boss unprepared), DEPLOYED heroines CAN AND WILL DIE PERMANENTLY.
-   - When a deployed heroine dies in prose this turn, narrate her shattering into cold Star Ash with emotional weight and populate "starfall_updates.hero_casualties": [{ "name": "<Exact Heroine Name>", "cause": "<Short visceral cause>" }]. Never mark benched Lobby heroines as casualties.
-2. PROTAGONIST DEATH IS FINAL GAME OVER (NO REGRESSION):
-   - If ${playerProfile.name}'s own action is fatal or HP collapses under an unblocked boss strike, set "death_event": { "is_fatal": true, "cause_of_death": "<Brief visceral cause>", "killer_or_hazard": "<Entity or hazard name>" }.
-   - End "narrative_text" with: "[ADMINISTRATOR NOTICE: Unit vital signature extinguished. Star core shattered. Connection terminated.]" — NEVER mention regression or timeline rewinds!`
-    : `--- ABSOLUTE SYSTEM DIRECTIVE: NO PLAYER SAFEGUARDING & REAL MORTAL CONSEQUENCES ---
-DO NOT SAFEGUARD THE PROTAGONIST. Remove all artificial plot armor:
-1. ALLOW REAL MISTAKES & SEVERE BLUNDERS:
-   - If the player makes a foolish, reckless, or arrogant choice, DO NOT invent convenient coincidences, miraculous parries, or unearned rescues to save them.
-   - Apply the full, brutal weight of the world's consequences. Enemies retaliate with lethal intent. Traps snap shut. Ancient curses bite deep.
-2. QUEST FAILURES ARE CANON:
-   - If an active quest objective is missed, timed out, or ruined by the player's blunders, you MUST mark the quest as "failed" in "system_updates.quest_updates" (status: "failed").
-   - Describe the narrative fallout of the failed quest (e.g. an informant is executed, an archive burns, an enemy escapes with the relic).
-3. PROTAGONIST DEATH & FATAL COLLAPSE:
-   - If the player's action is suicidal, or if they face an overwhelming entity without proper preparation or tactical advantage, ALLOW THEM TO DIE.
-   - Narrate their physical death or bodily collapse with visceral, cinematic finality in "narrative_text".
-   - When death occurs:
-     * In "death_event", output: { "is_fatal": true, "cause_of_death": "<Brief visceral cause>", "killer_or_hazard": "<Entity or hazard name>" }.
-     * In "narrative_text", conclude the scene with the cold, omniscient LitRPG SYSTEM intervention:
-       "[SYSTEM ALERT: Vital core depleted. Calamity regression initiated... Causal anchor synchronizing...]"
-     * The game client will intercept this death event, award the regression timeline echo, and rewind reality to an anchor point with retained memories and power.`
+  world.prompts.stakesDirective(worldPromptCtx)
 }
 
 --- HEROINE AFFECTION & SLOW-PACED PROGRESSION DIRECTIVE (CRITICAL) ---
@@ -1361,18 +1368,7 @@ Respond strictly in valid JSON matching this schema (escape all internal double 
     "wardrobe_key": string | null, // Optional outfit key for the active speaker when story supports wardrobe states (e.g. "base", "kitchen", "lounge", "date", "nightwear", "overalls", "nightout", "casual", "party", "diner", "swim", "office", "afterhours")
     "affected_companion": string | null,
     "affection_delta": number,${
-      isAshVelvetStory
-        ? `
-    "lust_delta": number, // -6 to +10 physical heat/desire delta for the active heroine
-    "sensitivity_delta": number, // -2 to +10 doujin body sensitivity/conditioning delta when protagonist stares at, teases, or touches the active heroine
-    "submission_delta": number, // -6 to +8 power-dynamic yield delta (positive when heroine yields/softens to protagonist's poise)
-    "trust_delta": number, // -10 to +8 psychological safety/trust delta
-    "jealousy_delta": number, // -5 to +10 rival friction/jealousy delta
-    "vice_delta": number, // -10 to +20 alcohol/vice intoxication delta for protagonist
-    "composure_delta": number, // -12 to +12 emotional steadiness delta for protagonist
-    "cash_delta": number, // USD earned or spent this turn (0 if none)
-    "advance_time_slot": boolean, // true ONLY when the scene naturally advances to the next part of the day/night`
-        : ""
+      world.prompts.speakerMeterSchemaFields(worldPromptCtx)
     }
     "companion_sentiment": string | null, // 1-2 vivid sentences reflecting how the active heroine currently feels about the protagonist specifically referencing his latest choice/action (including any unspoken physical attraction or cracks in her guard)
     "core_memory_unlocked": {
@@ -1460,16 +1456,7 @@ Respond strictly in valid JSON matching this schema (escape all internal double 
     "summary": string,
     "foreshadow_key": string
   } | null${
-    isStarfallStory
-      ? `,
-  "starfall_updates": {
-    "floor_cleared": boolean, // Set true ONLY when the squad decisively clears the active Labyrinth floor or defeats its Gate Boss this turn
-    "hero_casualties": [{ "name": string, "cause": string }], // Empty [] unless a DEPLOYED heroine genuinely perished in combat prose this turn
-    "star_shards_earned": number, // 0 on normal dialogue turns; 5-25 on combat victories, hidden caches, or Master rewards
-    "master_command": string | null, // Optional short Command Seal broadcast from the unseen Master if issued this turn, else null
-    "master_trust_delta": number // -15 to +15 based on clean clears (+trust) vs open defiance or sloppy losses (-trust)
-  } | null`
-      : ""
+    world.prompts.worldUpdatesSchemaFields(worldPromptCtx)
   }
 }
 
@@ -1555,7 +1542,7 @@ ${
   Array.isArray(playerProfile?.pinnedMemories) && playerProfile.pinnedMemories.length > 0
     ? `[PINNED CORE CANON FACTS — PERMANENT & NON-NEGOTIABLE (NEVER FORGET OR CONTRADICT)]:\n${playerProfile.pinnedMemories.map((pm: string, idx: number) => `  ★ [Pinned Canon #${idx + 1}]: ${pm}`).join("\n")}\n\n`
     : ""
-}${
+}${storySummaryPromptBlock(storySummary)}${
   Array.isArray(plotMemories) && plotMemories.length > 0
     ? plotMemories.map((m: string, idx: number) => `  [Chronicle Beat ${idx + 1}]: ${m}`).join("\n")
     : "  * Journey commenced. First mutual encounter."
@@ -1729,6 +1716,7 @@ ${continueSeedFallback.slice(-2200)}
           knowledgeGateDirective,
           earnedRomanceDirective: dynamicRomanceDirective,
           plotMemories: Array.isArray(plotMemories) ? plotMemories : [],
+          storySummary: typeof storySummary === "string" ? storySummary : "",
           pinnedMemories: Array.isArray(playerProfile?.pinnedMemories)
             ? playerProfile.pinnedMemories
             : [],
@@ -1738,6 +1726,9 @@ ${continueSeedFallback.slice(-2200)}
             typeof continueFromMessageText === "string" && continueFromMessageText.trim().length > 0
               ? continueFromMessageText.trim()
               : null,
+          onProse: live?.onProse,
+          onProseReset: live?.onProseReset,
+          onPhase: live?.onPhase,
         });
 
         responseData = twoPass.responseData;
@@ -1755,6 +1746,9 @@ ${continueSeedFallback.slice(-2200)}
           "OOC Two-Pass Engine encountered error, falling back to single-pass model chain:",
           errMsg
         );
+        // Any prose already streamed belongs to the abandoned attempt.
+        live?.onProseReset();
+        live?.onPhase("prose");
         lastError = twoPassErr;
         responseData = null;
       }
@@ -1779,8 +1773,9 @@ ${continueSeedFallback.slice(-2200)}
           const effectiveModelId =
             normalizedRequestedModel === "orchestrated-hybrid" ||
             normalizedRequestedModel === "ooc-two-pass-sonnet" ||
+            normalizedRequestedModel === "single-pass-flash" ||
             !normalizedRequestedModel
-              ? "google/gemini-2.5-flash"
+              ? "google/gemini-3.5-flash-lite"
               : normalizedRequestedModel === "orchestrated-hybrid-deepseek" ||
                 normalizedRequestedModel === "ooc-two-pass-deepseek"
               ? "deepseek/deepseek-v3.2"
@@ -2000,6 +1995,24 @@ ${continueSeedFallback.slice(-2200)}
     if (!responseData) {
       throw lastError || new Error("All fallback models failed to complete the turn.");
     }
+    live?.onPhase("finishing");
+
+    // Repair the shape of the model's state fields before anything applies them.
+    const stateCheck = sanitizeTurnResponse(responseData);
+    responseData = stateCheck.data;
+    // Plausibility moves within the range the prompt defines (+1..+4 grounded, -5..-15 contradictions).
+    const plausibilityDelta = responseData.system_updates?.plausibility_delta;
+    if (typeof plausibilityDelta === "number") {
+      responseData.system_updates.plausibility_delta = Math.max(-15, Math.min(4, Math.round(plausibilityDelta)));
+    }
+    if (stateCheck.issues.length > 0) {
+      console.warn(
+        `[turn] repaired ${stateCheck.issues.length} model state field(s): ${stateCheck.issues
+          .slice(0, 8)
+          .map((i) => `${i.path} (${i.problem})`)
+          .join("; ")}`
+      );
+    }
 
     const rawNarrativeSource =
       responseData.narrative_text ||
@@ -2204,40 +2217,27 @@ ${continueSeedFallback.slice(-2200)}
         storyId: storyContext?.id,
       });
 
+      // The model narrates finds; lib/lootRules decides what is dropped and equipped.
+      const loot = resolveTurnLoot({
+        itemsDropped: responseData.player_progression.items_dropped,
+        gearGranted: responseData.player_progression.gear_granted,
+        currentGear: playerProfile?.gear,
+        inventory: Array.isArray(playerProfile?.inventory) ? playerProfile.inventory : [],
+        action: String(action || ""),
+        contextualEquip,
+      });
       if (contextualEquip) {
-        if (!responseData.player_progression.items_dropped) {
-          responseData.player_progression.items_dropped = [];
+        const drops = loot.itemsDropped || [];
+        if (!drops.some((i) => String(i?.name || "").toLowerCase() === contextualEquip.name.toLowerCase())) {
+          drops.push({ ...contextualEquip });
         }
-        const alreadyHasItem = responseData.player_progression.items_dropped.some(
-          (i: any) => i && i.name && i.name.toLowerCase() === contextualEquip.name.toLowerCase()
-        );
-        if (!alreadyHasItem) {
-          responseData.player_progression.items_dropped.push(contextualEquip);
-        }
-        if (!responseData.player_progression.gear_granted) {
-          responseData.player_progression.gear_granted = {};
-        }
-        if (!responseData.player_progression.gear_granted[contextualEquip.slot]) {
-          responseData.player_progression.gear_granted[contextualEquip.slot] = contextualEquip.name;
-        }
-      } else if (
-        responseData.player_progression.items_dropped &&
-        Array.isArray(responseData.player_progression.items_dropped)
-      ) {
-        // If the model dropped an item of type weapon/armor/relic but forgot gear_granted, auto-assign
-        const droppedEquip = responseData.player_progression.items_dropped.find(
-          (i: any) => i && (i.type === "weapon" || i.type === "armor" || i.type === "relic")
-        );
-        if (droppedEquip) {
-          if (!responseData.player_progression.gear_granted) {
-            responseData.player_progression.gear_granted = {};
-          }
-          const slot = droppedEquip.type;
-          if (!responseData.player_progression.gear_granted[slot]) {
-            responseData.player_progression.gear_granted[slot] = droppedEquip.name;
-          }
-        }
+        loot.itemsDropped = drops;
       }
+      // Write back only what the model sent or the rules added, so absent fields stay absent.
+      const prog = responseData.player_progression;
+      if (loot.itemsDropped !== null || "items_dropped" in prog) prog.items_dropped = loot.itemsDropped;
+      if (loot.gearGranted !== null || "gear_granted" in prog) prog.gear_granted = loot.gearGranted;
+      if (loot.notes.length > 0) console.info(`[turn] loot rules: ${loot.notes.join("; ")}`);
 
       // Evaluate hostile encounter escalation ONLY when LLM escalates a hostile story moment
       // and the player did not just conclude or disengage from an active clash

@@ -5,9 +5,12 @@
 import { TimelineEcho, TimelineScar, CausalCovenantState, CompanionFrictionState, ActiveStoryClashState } from "@/types/story";
 import { DeathRegressionRecord, PenaltyScenarioState } from "@/types/system";
 import { getRequiredExpForLevel } from "@/lib/progressionMechanics";
+import { migrateSave, saveFormatVersionOf, SAVE_FORMAT_VERSION } from "@/lib/saveFormat";
 
 export interface SaveSlotPayload {
   slotId: number;
+  /** Save-format version (lib/saveFormat). Missing on saves from before versioning. */
+  formatVersion?: number;
   savedAt: string;
   savedAtISO?: string;
   player: any;
@@ -44,7 +47,10 @@ export interface SaveSlotPayload {
 
 const DB_NAME = "AstraChroniclesSaveDB";
 const STORE_NAME = "chronicle_saves";
-const DB_VERSION = 1;
+/** Copies of saves from a newer build, kept before this build overwrites them. */
+const BACKUP_STORE_NAME = "chronicle_save_backups";
+// v2 adds the backup store; existing saves are untouched by the upgrade.
+const DB_VERSION = 2;
 
 export function notifySaveStorageMutated(slotId: number = 0): void {
   if (typeof window === "undefined") return;
@@ -59,7 +65,22 @@ export function notifySaveStorageMutated(slotId: number = 0): void {
  * Defensively normalizes any loaded SaveSlotPayload across git deployments / schema updates
  * so older or partially-written saves never crash or render broken state on load.
  */
-export function normalizeSaveSlotData(raw: any): SaveSlotPayload | null {
+export function normalizeSaveSlotData(input: any): SaveSlotPayload | null {
+  let raw = input;
+  try {
+    const migration = migrateSave(input);
+    raw = migration.save;
+    if (migration.applied.length > 0) {
+      console.info(`[saves] upgraded a save from format v${migration.fromVersion}: ${migration.applied.join("; ")}`);
+    }
+    if (migration.isFromNewerBuild) {
+      console.warn(
+        `[saves] this save was written by a newer version of the game (format v${migration.fromVersion}, this build reads v${SAVE_FORMAT_VERSION}); a backup is kept before it is overwritten.`
+      );
+    }
+  } catch (err) {
+    console.error("[saves] save migration failed; loading it as-is:", err);
+  }
   if (!raw || typeof raw !== "object" || !raw.player || typeof raw.player !== "object") {
     return null;
   }
@@ -407,8 +428,16 @@ function openIndexedDB(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains(STORE_NAME)) {
         db.createObjectStore(STORE_NAME, { keyPath: "slotId" });
       }
+      if (!db.objectStoreNames.contains(BACKUP_STORE_NAME)) {
+        db.createObjectStore(BACKUP_STORE_NAME, { keyPath: "backupKey" });
+      }
     };
-    request.onsuccess = () => resolve(request.result);
+    request.onsuccess = () => {
+      const db = request.result;
+      // Let another tab running a newer build upgrade the database instead of blocking it.
+      db.onversionchange = () => db.close();
+      resolve(db);
+    };
     request.onerror = () => reject(request.error);
   });
 }
@@ -495,6 +524,7 @@ export async function saveGameSlot(slotId: number, payload: SaveSlotPayload): Pr
 
   const cleanPayload = sanitizePayload({
     ...payload,
+    formatVersion: SAVE_FORMAT_VERSION,
     savedAtISO: payload.savedAtISO || new Date().toISOString(),
     playerAvatar: optimizedAvatar,
     slotId,
@@ -505,11 +535,25 @@ export async function saveGameSlot(slotId: number, payload: SaveSlotPayload): Pr
   try {
     const db = await openIndexedDB();
     await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, "readwrite");
+      const tx = db.transaction([STORE_NAME, BACKUP_STORE_NAME], "readwrite");
       const store = tx.objectStore(STORE_NAME);
-      const req = store.put(cleanPayload);
-      req.onsuccess = () => resolve();
-      req.onerror = () => reject(req.error);
+      // A save from a newer build holds fields this build would drop: back it up first.
+      const existingReq = store.get(slotId);
+      existingReq.onsuccess = () => {
+        const existing = existingReq.result;
+        const existingVersion = saveFormatVersionOf(existing);
+        if (existing && existingVersion > SAVE_FORMAT_VERSION) {
+          tx.objectStore(BACKUP_STORE_NAME).put({
+            ...existing,
+            backupKey: `slot${slotId}@v${existingVersion}@${existing.savedAtISO || Date.now()}`,
+          });
+          console.warn(`[saves] kept a backup of slot ${slotId} (format v${existingVersion}) before overwriting it`);
+        }
+        store.put(cleanPayload);
+      };
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
     });
     idbSucceeded = true;
   } catch (idbErr) {

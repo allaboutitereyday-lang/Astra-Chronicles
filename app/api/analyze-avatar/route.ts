@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { rateLimit } from "@/lib/rateLimit";
 import {
   describeProtagonistAvatar,
   extractProtagonistVisualDna,
@@ -8,6 +9,8 @@ export const runtime = "nodejs";
 export const maxDuration = 45;
 
 export async function POST(req: Request) {
+  const limited = rateLimit(req, "helper", req.headers.get("x-user-key"));
+  if (limited) return limited;
   try {
     const body = await req.json();
     const {

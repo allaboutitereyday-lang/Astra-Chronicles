@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { rateLimit } from "@/lib/rateLimit";
+import { RETIRED_MODEL_REPLACEMENTS } from "@/lib/modelCatalog";
 import { validateUserKey, recordUserTurn } from "@/lib/userAccess";
 import { getNarrationProseDirective, NarrativeDepthMode } from "@/lib/narrationStyles";
 import {
@@ -28,24 +30,22 @@ import { PORT_SOLARIS_HEROINE_DOSSIERS, PORT_SOLARIS_ORIGIN_PRESETS } from "@/ty
 import { STARFALL_HEROINE_DOSSIERS, STARFALL_ORIGIN_PRESETS } from "@/types/starfall_labyrinth";
 import { describeHeroineVisibleOutfit } from "@/lib/ashVelvetEngine";
 import { parseModelJsonLenient } from "@/lib/jsonSalvage";
+import { isWorld } from "@/lib/worlds";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
 const PROLOGUE_MODELS = [
-  "google/gemini-2.5-flash",
+  "google/gemini-3.5-flash-lite",
   "deepseek/deepseek-v3.2",
   "thedrummer/cydonia-24b-v4.1",
-  "sao10k/l3.1-euryale-70b",
-  "anthracite-org/magnum-v4-72b",
+  "thedrummer/skyfall-36b-v2",
+  "thedrummer/unslopnemo-12b",
   "sao10k/l3-lunaris-8b",
 ];
 
-const LEGACY_MODEL_MIGRATIONS: Record<string, string> = {
-  "nousresearch/hermes-3-llama-3.1-70b": "nousresearch/hermes-4-405b",
-  "nousresearch/hermes-3-llama-3.1-405b": "nousresearch/hermes-4-405b",
-  "deepseek/deepseek-chat": "deepseek/deepseek-v3.2",
-};
+// Saved settings may still name a model OpenRouter has retired; see lib/modelCatalog.ts.
+const LEGACY_MODEL_MIGRATIONS: Record<string, string> = RETIRED_MODEL_REPLACEMENTS;
 
 function shouldUseJsonObjectFormat(model: string): boolean {
   const m = (model || "").toLowerCase();
@@ -56,13 +56,21 @@ function getModelMaxTokens(model: string, baseMaxTokens: number): number {
   const m = (model || "").toLowerCase();
   if (m.includes("mythomax")) return Math.min(baseMaxTokens, 1100);
   if (m.includes("lunaris-8b")) return Math.min(baseMaxTokens, 1800);
-  if (m.includes("cydonia") || m.includes("euryale") || m.includes("magnum")) {
+  if (
+    m.includes("cydonia") ||
+    m.includes("euryale") ||
+    m.includes("magnum") ||
+    m.includes("skyfall") ||
+    m.includes("unslopnemo")
+  ) {
     return Math.min(baseMaxTokens, 2600);
   }
   return Math.min(baseMaxTokens, 3200);
 }
 
 export async function POST(req: Request) {
+  const limited = rateLimit(req, "turn", req.headers.get("x-user-key"));
+  if (limited) return limited;
   try {
     const headerKey = req.headers.get("x-user-key");
     const body = await req.json();
@@ -270,7 +278,7 @@ export async function POST(req: Request) {
                   "[Tactical/Ready]: Shift into a balanced guard and test her resolve.",
                 ],
           initialQuest:
-            storyContext?.id === "port-solaris" || storyTitle.toLowerCase().includes("solaris")
+            isWorld(storyContext, "port-solaris") || storyTitle.toLowerCase().includes("solaris")
               ? {
                   id: "scenario_01_solaris",
                   title: `Act I: Save The Stray Anchor (${matchingNode?.location || startingLocation})`,
@@ -284,7 +292,7 @@ export async function POST(req: Request) {
                   rewards: { exp: 95, gold: 120, title: "Anchor Proprietor" },
                   status: "active",
                 }
-              : storyContext?.id === "starfall-labyrinth" || storyTitle.toLowerCase().includes("starfall")
+              : isWorld(storyContext, "starfall-labyrinth") || storyTitle.toLowerCase().includes("starfall")
               ? {
                   id: "scenario_01_starfall",
                   title: "Floor 1: Survive Your First Deployment",
@@ -298,7 +306,7 @@ export async function POST(req: Request) {
                   rewards: { exp: 95, gold: 30, title: "Zero-Casualty Shot-Caller" },
                   status: "active",
                 }
-              : storyContext?.id === "ash-and-velvet" || storyTitle.toLowerCase().includes("ash")
+              : isWorld(storyContext, "ash-and-velvet") || /\bash\b/i.test(storyTitle)
               ? {
                   id: "av_quest_first_week",
                   title: "A Place of Your Own",
@@ -378,8 +386,8 @@ ${i + 1}. ${c.name} (${c.title || c.role}):
     const originAndIdentityDirective = buildProtagonistOriginAndIdentityDirective(playerProfile);
 
     const isSovereignSpire = storyContext?.id === "sovereign-spire";
-    const isPortSolaris = storyContext?.id === "port-solaris";
-    const isStarfall = storyContext?.id === "starfall-labyrinth";
+    const isPortSolaris = isWorld(storyContext, "port-solaris");
+    const isStarfall = isWorld(storyContext, "starfall-labyrinth");
     const sovereignOriginPreset = isSovereignSpire
       ? SOVEREIGN_ORIGIN_PRESETS.find(
           (o) =>
@@ -477,7 +485,7 @@ ${starfallHeroineMeta ? `- First Squadmate Dossier (${starfallHeroineMeta.name.s
      - Choice 2: [Role Technique] Demonstrating disciplined ${playerProfile?.conduit || "Tactician"} poise despite a Lv.1 1★ body.
      - Choice 3: [Defy the Master] Finding a smart loophole around the unseen Master's careless deployment or protecting ${startingHeroine.split(" ")[0]} from fodder treatment.
      - Choice 4: [Protect the Squad / Lobby Prep] Checking Star Gate Plaza resources or rallying ${startingHeroine.split(" ")[0]} before stepping into Floor 1.`
-      : storyContext?.id === "ash-and-velvet"
+      : isWorld(storyContext, "ash-and-velvet")
       ? `
 --- ASH & VELVET: 18+ CONTEMPORARY SHARED-HOUSE GRAPHIC NOVEL DIRECTIVE ---
 - Setting: 412 Maplewood Ave (Redbridge District), a contemporary Victorian boarding house run by 41yo landlady Clara Callahan. ZERO fantasy magic, ZERO swords, ZERO LitRPG system jargon.
@@ -694,7 +702,7 @@ Generate the dynamic opening prologue according to the instructions. Ensure all 
       normalizedRequestedModel === "orchestrated-hybrid" ||
       normalizedRequestedModel === "ooc-two-pass-sonnet" ||
       !normalizedRequestedModel
-        ? "google/gemini-2.5-flash"
+        ? "google/gemini-3.5-flash-lite"
         : normalizedRequestedModel === "orchestrated-hybrid-deepseek" ||
           normalizedRequestedModel === "ooc-two-pass-deepseek"
         ? "deepseek/deepseek-v3.2"
@@ -865,7 +873,7 @@ Generate the dynamic opening prologue according to the instructions. Ensure all 
         }),
         initial_quest: heroineDossier.initialQuest,
         system_announcement:
-          storyContext?.id === "ash-and-velvet"
+          isWorld(storyContext, "ash-and-velvet")
             ? `[412 MAPLEWOOD: Attic Sanctuary Room Lease Active • Welcome to Redbridge, ${playerProfile.name}.]`
             : `[SYSTEM: Dimensional synchronization complete. Administrator Protocol engaged. Welcome to Astra Continent, ${playerProfile.name}.]`,
         plausibility: 80,
@@ -896,7 +904,7 @@ Generate the dynamic opening prologue according to the instructions. Ensure all 
       responseData.initial_quest.status = "active";
     }
     responseData.system_announcement =
-      storyContext?.id === "ash-and-velvet"
+      isWorld(storyContext, "ash-and-velvet")
         ? `[412 MAPLEWOOD: Attic Sanctuary Room Lease Active • Welcome to Redbridge, ${playerProfile.name}.]`
         : responseData.system_announcement ||
           `[SYSTEM: Dimensional synchronization complete. Administrator Protocol engaged. Welcome to Astra Continent, ${playerProfile.name}.]`;

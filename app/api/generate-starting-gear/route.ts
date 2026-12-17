@@ -1,11 +1,12 @@
 import { NextResponse } from "next/server";
+import { rateLimit } from "@/lib/rateLimit";
 import { validateUserKey, recordUserTurn } from "@/lib/userAccess";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
 const FAST_LLM_MODELS = [
-  "google/gemini-2.5-flash",
+  "google/gemini-3.5-flash-lite",
   "deepseek/deepseek-v3.2",
   "thedrummer/cydonia-24b-v4.1",
   "sao10k/l3-lunaris-8b",
@@ -253,6 +254,8 @@ function getLocalFallbackGear(role: string): GeneratedGearPiece[] {
 }
 
 export async function POST(req: Request) {
+  const limited = rateLimit(req, "helper", req.headers.get("x-user-key"));
+  if (limited) return limited;
   try {
     const headerKey = req.headers.get("x-user-key");
     const body = await req.json();

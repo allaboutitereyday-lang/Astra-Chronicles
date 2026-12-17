@@ -29,7 +29,8 @@ export interface UserStatus {
   lastActive?: string;
 }
 
-const DATA_DIR = path.join(process.cwd(), "data");
+// The desktop app points this at the user's app-data folder: the install folder is read-only.
+const DATA_DIR = process.env.ASTRA_DATA_DIR || path.join(process.cwd(), "data");
 const USERS_FILE = path.join(DATA_DIR, "allowed_users.json");
 const USAGE_FILE = path.join(DATA_DIR, "usage_tracking.json");
 
