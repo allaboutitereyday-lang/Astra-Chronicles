@@ -17,6 +17,7 @@ import {
   NarrativeDepthMode,
   UNIVERSAL_IMMERSION_AND_GRAMMAR_DIRECTIVE,
 } from "@/lib/narrationStyles";
+import { cleanStreamingProse, streamChatCompletion, throttleLatest } from "@/lib/llmStream";
 import {
   buildActiveSpeakerPersonaLock,
   getCompanionPersonaFingerprint,
@@ -469,6 +470,14 @@ export async function executeOocTwoPassTurn(params: {
   speakerKnownFacts?: string[];
   turnNumber: number;
   continueFromMessageText?: string | null;
+  /**
+   * Live progress hooks. When `onProse` is given, Pass 1 streams and `onProse`
+   * receives the readable prose written so far (throttled). `onProseReset` fires
+   * when a model fails mid-stream and the next model starts over.
+   */
+  onProse?: (proseSoFar: string) => void;
+  onProseReset?: () => void;
+  onPhase?: (phase: "prose" | "state") => void;
 }): Promise<{
   responseData: any;
   creativeModelUsed: string;
@@ -690,46 +699,101 @@ Output your plain-text response in EXACTLY two sections separated by "=== SCENE 
   let combinedUsage = { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 };
   let lastPass1Err: Error | null = null;
 
+  const streaming = typeof params.onProse === "function";
+  params.onPhase?.("prose");
+
   for (let i = 0; i < creativeChain.length; i++) {
     const candidateModel = creativeChain[i];
     const isAnthropic =
       candidateModel.startsWith("anthropic/") || candidateModel.includes("claude");
-    try {
-      const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-        method: "POST",
-        headers,
-        signal: AbortSignal.timeout(i === 0 ? 42000 : 25000),
-        body: JSON.stringify({
-          model: candidateModel,
-          messages: pass1Messages,
-          user: params.userKey,
-          temperature: Math.max(0.55, Math.min(1.05, params.temperature)),
-          max_tokens: Math.max(512, Math.min(6144, params.maxTokens)),
-          ...(isAnthropic ? {} : { repetition_penalty: params.repetitionPenalty }),
-          provider: { allow_fallbacks: true, sort: "throughput" },
-        }),
-      });
+    const requestBody = {
+      model: candidateModel,
+      messages: pass1Messages,
+      user: params.userKey,
+      temperature: Math.max(0.55, Math.min(1.05, params.temperature)),
+      max_tokens: Math.max(512, Math.min(6144, params.maxTokens)),
+      ...(isAnthropic ? {} : { repetition_penalty: params.repetitionPenalty }),
+      provider: { allow_fallbacks: true, sort: "throughput" },
+    };
+    // Throttled so a long turn sends ~10 updates a second, not one per token.
+    const proseThrottle = streaming
+      ? throttleLatest((raw: string) => params.onProse!(cleanStreamingProse(raw)), 100)
+      : null;
+    let emittedProse = false;
+    const resetIfEmitted = () => {
+      proseThrottle?.cancel();
+      if (emittedProse) params.onProseReset?.();
+      emittedProse = false;
+    };
 
-      if (!res.ok) {
-        const errBody = await res.text();
-        const { detail, isAccountAuthError } = extractOpenRouterErrorInfo(
-          res.status,
-          errBody
+    try {
+      let text: string;
+      let finishReason: string;
+      let usage: any;
+
+      if (streaming) {
+        // Streaming: generous total time (the player is watching text appear),
+        // but a model that never starts or stalls is dropped quickly.
+        const result = await streamChatCompletion(
+          "https://openrouter.ai/api/v1/chat/completions",
+          headers,
+          requestBody,
+          i === 0
+            ? { firstTokenMs: 25000, idleMs: 15000, totalMs: 60000 }
+            : { firstTokenMs: 15000, idleMs: 12000, totalMs: 35000 },
+          (raw) => {
+            emittedProse = true;
+            proseThrottle!.call(raw);
+          }
         );
-        if (isAccountAuthError) {
-          lastPass1Err = new Error(`OpenRouter API (${res.status}): ${detail}`);
-          break;
+        if (!result.ok) {
+          const { detail, isAccountAuthError } = extractOpenRouterErrorInfo(
+            result.status,
+            result.errorBody
+          );
+          if (isAccountAuthError) {
+            lastPass1Err = new Error(`OpenRouter API (${result.status}): ${detail}`);
+            break;
+          }
+          lastPass1Err = new Error(`Pass 1 (${candidateModel}) HTTP ${result.status}: ${detail}`);
+          continue;
         }
-        lastPass1Err = new Error(
-          `Pass 1 (${candidateModel}) HTTP ${res.status}: ${detail}`
-        );
-        continue;
+        proseThrottle!.flush();
+        text = result.text.trim();
+        finishReason = result.finishReason;
+        usage = result.usage;
+      } else {
+        const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+          method: "POST",
+          headers,
+          signal: AbortSignal.timeout(i === 0 ? 42000 : 25000),
+          body: JSON.stringify(requestBody),
+        });
+
+        if (!res.ok) {
+          const errBody = await res.text();
+          const { detail, isAccountAuthError } = extractOpenRouterErrorInfo(
+            res.status,
+            errBody
+          );
+          if (isAccountAuthError) {
+            lastPass1Err = new Error(`OpenRouter API (${res.status}): ${detail}`);
+            break;
+          }
+          lastPass1Err = new Error(
+            `Pass 1 (${candidateModel}) HTTP ${res.status}: ${detail}`
+          );
+          continue;
+        }
+
+        const data = await res.json();
+        text = String(data?.choices?.[0]?.message?.content || "").trim();
+        finishReason = String(data?.choices?.[0]?.finish_reason || "").toLowerCase();
+        usage = data?.usage;
       }
 
-      const data = await res.json();
-      let text = String(data?.choices?.[0]?.message?.content || "").trim();
-      const finishReason = String(data?.choices?.[0]?.finish_reason || "").toLowerCase();
       if (text.length < 40) {
+        resetIfEmitted();
         lastPass1Err = new Error(`Pass 1 (${candidateModel}) returned stub text (${text.length} chars)`);
         continue;
       }
@@ -752,13 +816,14 @@ Output your plain-text response in EXACTLY two sections separated by "=== SCENE 
 
       rawCreativeText = text;
       creativeModelUsed = candidateModel;
-      if (data?.usage) {
-        combinedUsage.prompt_tokens += data.usage.prompt_tokens || 0;
-        combinedUsage.completion_tokens += data.usage.completion_tokens || 0;
-        combinedUsage.total_tokens += data.usage.total_tokens || 0;
+      if (usage) {
+        combinedUsage.prompt_tokens += usage.prompt_tokens || 0;
+        combinedUsage.completion_tokens += usage.completion_tokens || 0;
+        combinedUsage.total_tokens += usage.total_tokens || 0;
       }
       break;
     } catch (err: any) {
+      resetIfEmitted();
       lastPass1Err = err;
     }
   }
@@ -998,6 +1063,7 @@ ${extractedPlayerExecution ? `PROTAGONIST EXECUTION:\n${extractedPlayerExecution
     isIntimateTurnPass2
   );
   let stateModelUsed = pass2Chain[0] || "deepseek/deepseek-v3.2";
+  params.onPhase?.("state");
 
   for (let p2Idx = 0; p2Idx < pass2Chain.length; p2Idx++) {
     const candidateStateModel = pass2Chain[p2Idx];

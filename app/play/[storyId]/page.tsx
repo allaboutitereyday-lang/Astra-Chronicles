@@ -138,6 +138,7 @@ import {
 } from "@/lib/codexStorage";
 import { processImageUpload } from "@/lib/imageUtils";
 import { validateKeyClientSide } from "@/lib/clientKeyValidation";
+import { fetchTurnStreaming, type TurnPhase } from "@/lib/turnStreamClient";
 import { ScreenTransitionOverlay, ScreenTransitionConfig } from "@/components/ScreenTransitionOverlay";
 import { GeneratedGearPiece } from "@/app/api/generate-starting-gear/route";
 import { getNarrationStyleBadge } from "@/lib/narrationStyles";
@@ -1964,6 +1965,9 @@ export default function VisualNovelGame() {
 
   const [isLoading, setIsLoading] = useState(false);
   const [displayedText, setDisplayedText] = useState("");
+  // Prose streamed from /api/turn while a turn is being written, and which stage the turn is in.
+  const [liveProse, setLiveProse] = useState("");
+  const [livePhase, setLivePhase] = useState<TurnPhase | null>(null);
 
   // User Message Typewriter State (for chosen options & custom inputs)
   const [typingUserMsgId, setTypingUserMsgId] = useState<string | null>(null);
@@ -5896,13 +5900,14 @@ export default function VisualNovelGame() {
           : [],
       };
 
-      const res = await fetch("/api/turn", {
+      const res = await fetchTurnStreaming("/api/turn", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           "x-user-key": accessKey,
         },
         body: JSON.stringify({
+          stream: true,
           action: "[Continue]: Continue the unfinished scene response seamlessly.",
           isCustom: true,
           continueFromMessageText: seedText,
@@ -5930,6 +5935,10 @@ export default function VisualNovelGame() {
           currentTurnNumber: curLog.length + 1,
           directorNotes: directorNotes.trim() || null,
         }),
+      }, {
+        onProse: setLiveProse,
+        onReset: () => setLiveProse(""),
+        onPhase: setLivePhase,
       });
 
       if (!res.ok) {
@@ -6047,6 +6056,8 @@ export default function VisualNovelGame() {
         subtitle: err?.message || "Failed to continue generation.",
       });
     } finally {
+      setLiveProse("");
+      setLivePhase(null);
       setIsLoading(false);
       isLoadingRef.current = false;
     }
@@ -6549,13 +6560,15 @@ export default function VisualNovelGame() {
         !playerWithTendencies.visualDescription ||
         isFallbackVisualDescription(playerWithTendencies.visualDescription);
 
-      const res = await fetch("/api/turn", {
+      let streamedAnyProse = false;
+      const res = await fetchTurnStreaming("/api/turn", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           "x-user-key": accessKey,
         },
         body: JSON.stringify({
+          stream: true,
           action: formattedPayload,
           isCustom,
           gameState: lightGameStateForTurn,
@@ -6590,6 +6603,16 @@ export default function VisualNovelGame() {
           summonContext: turnOverrides?.summonContext || null,
           directorNotes: directorNotes.trim() || null,
         }),
+      }, {
+        onProse: (text) => {
+          streamedAnyProse = true;
+          setLiveProse(text);
+        },
+        onReset: () => {
+          streamedAnyProse = false;
+          setLiveProse("");
+        },
+        onPhase: setLivePhase,
       });
 
       if (!res.ok) {
@@ -6602,6 +6625,11 @@ export default function VisualNovelGame() {
       }
 
       const data = await res.json();
+      // The player already watched this prose being written; show the final
+      // (cleaned) text at once instead of replaying the typewriter.
+      if (streamedAnyProse) {
+        isResumingSaveRef.current = true;
+      }
       if (data._userStats) {
         setUserAuth(data._userStats);
       }
@@ -8834,6 +8862,8 @@ export default function VisualNovelGame() {
       });
     } finally {
       setIsLoading(false);
+      setLiveProse("");
+      setLivePhase(null);
     }
   };
   useEffect(() => {
@@ -14362,21 +14392,40 @@ export default function VisualNovelGame() {
                     });
                   })()}
 
+                  {/* LIVE PROSE: the scene as the model writes it (streamed from /api/turn) */}
+                  {isLoading && liveProse && (
+                    <div
+                      className="w-full rounded-2xl border border-white/10 bg-zinc-950/80 px-4 py-3.5 shadow-lg"
+                      aria-live="polite"
+                      aria-busy="true"
+                    >
+                      <p className="whitespace-pre-wrap text-[15px] leading-relaxed text-zinc-100">
+                        {liveProse}
+                        {livePhase === "prose" && (
+                          <span className="inline-block w-2 h-4 ml-0.5 align-text-bottom bg-rose-400/80 animate-pulse" />
+                        )}
+                      </p>
+                    </div>
+                  )}
+
                   {/* DIEGETIC ROTATING LOADING STATUS BANNER */}
                   {isLoading && (
                     <div className="w-full rounded-2xl border border-rose-500/30 bg-zinc-950/90 px-4 py-3 flex items-center justify-between gap-3 animate-pulse shadow-lg">
                       <div className="flex items-center gap-2.5 min-w-0">
                         <Sparkles className="w-4 h-4 text-rose-400 animate-spin shrink-0" />
                         <span className="text-xs font-mono text-zinc-200 truncate">
-                          {loadingPhaseIdx === 0 &&
+                          {livePhase === "state" &&
+                            "Updating the world: choices, items & relationships..."}
+                          {livePhase === "finishing" && "Finishing the turn..."}
+                          {(livePhase === null || livePhase === "prose") && loadingPhaseIdx === 0 &&
                             `Weaving ${gameState.speaker && gameState.speaker !== "Narrator" ? `${gameState.speaker}'s` : "world"} response in ${gameState.location}...`}
-                          {loadingPhaseIdx === 1 &&
+                          {(livePhase === null || livePhase === "prose") && loadingPhaseIdx === 1 &&
                             (currentStory.id === "ash-and-velvet"
                               ? `Reading housemate chemistry, body language & unspoken tension...`
                               : `Evaluating ${player.name}'s ${player.race || "Human"} instincts & active stance...`)}
-                          {loadingPhaseIdx === 2 &&
+                          {(livePhase === null || livePhase === "prose") && loadingPhaseIdx === 2 &&
                             `Consulting ${(player.pinnedMemories || []).length > 0 ? `${player.pinnedMemories!.length} Pinned Core Memories & ` : ""}Chronicle Canon...`}
-                          {loadingPhaseIdx === 3 &&
+                          {(livePhase === null || livePhase === "prose") && loadingPhaseIdx === 3 &&
                             (currentStory.id === "ash-and-velvet"
                               ? `Writing grounded graphic-novel dialogue & next moves...`
                               : `Synthesizing multi-paragraph literary prose & tactical vectors...`)}

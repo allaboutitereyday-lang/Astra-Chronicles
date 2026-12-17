@@ -156,10 +156,83 @@ function getModelMaxTokens(model: string, baseMaxTokens: number): number {
   return Math.min(baseMaxTokens, 6144);
 }
 
+/** Live progress hooks used when the client asks for a streamed turn. */
+interface TurnLiveHooks {
+  onProse: (proseSoFar: string) => void;
+  onProseReset: () => void;
+  onPhase: (phase: "prose" | "state" | "finishing") => void;
+}
+
+/**
+ * POST /api/turn
+ *
+ * Default: returns the finished turn as JSON (unchanged behaviour).
+ * With `stream: true` in the body: returns `application/x-ndjson`, one JSON event per line:
+ *   {"type":"phase","phase":"prose"|"state"|"finishing"}
+ *   {"type":"prose","text":"...prose written so far..."}   (repeated, each replaces the last)
+ *   {"type":"reset"}                                        (a model failed mid-way; discard prose)
+ *   {"type":"final","status":200,"data":{...same JSON as the non-streamed reply...}}
+ * The `final` event is always the last line, including for errors (non-200 status).
+ */
 export async function POST(req: Request) {
+  let body: any;
+  try {
+    body = await req.json();
+  } catch {
+    return NextResponse.json({ error: "Request body must be JSON." }, { status: 400 });
+  }
+
+  if (body?.stream !== true) {
+    return handleTurn(req, body);
+  }
+
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      let closed = false;
+      const send = (event: Record<string, unknown>) => {
+        if (closed) return;
+        try {
+          controller.enqueue(encoder.encode(JSON.stringify(event) + "\n"));
+        } catch {
+          closed = true; // client went away; keep computing so usage is still recorded
+        }
+      };
+
+      // Keeps proxies from closing the connection during the silent state pass.
+      const heartbeat = setInterval(() => send({ type: "ping" }), 10000);
+      try {
+        const res = await handleTurn(req, body, {
+          onProse: (text) => send({ type: "prose", text }),
+          onProseReset: () => send({ type: "reset" }),
+          onPhase: (phase) => send({ type: "phase", phase }),
+        });
+        const data = await res.json().catch(() => ({ error: "Failed to read turn result." }));
+        send({ type: "final", status: res.status, data });
+      } catch (err: any) {
+        send({ type: "final", status: 500, data: { error: err?.message || "Failed to process turn." } });
+      } finally {
+        clearInterval(heartbeat);
+        if (!closed) {
+          closed = true;
+          controller.close();
+        }
+      }
+    },
+  });
+
+  return new Response(stream, {
+    headers: {
+      "Content-Type": "application/x-ndjson; charset=utf-8",
+      "Cache-Control": "no-cache, no-transform",
+      "X-Accel-Buffering": "no",
+    },
+  });
+}
+
+async function handleTurn(req: Request, body: any, live?: TurnLiveHooks): Promise<Response> {
   try {
     const headerKey = req.headers.get("x-user-key");
-    const body = await req.json();
 
     const {
       action,
@@ -1738,6 +1811,9 @@ ${continueSeedFallback.slice(-2200)}
             typeof continueFromMessageText === "string" && continueFromMessageText.trim().length > 0
               ? continueFromMessageText.trim()
               : null,
+          onProse: live?.onProse,
+          onProseReset: live?.onProseReset,
+          onPhase: live?.onPhase,
         });
 
         responseData = twoPass.responseData;
@@ -1755,6 +1831,9 @@ ${continueSeedFallback.slice(-2200)}
           "OOC Two-Pass Engine encountered error, falling back to single-pass model chain:",
           errMsg
         );
+        // Any prose already streamed belongs to the abandoned attempt.
+        live?.onProseReset();
+        live?.onPhase("prose");
         lastError = twoPassErr;
         responseData = null;
       }
@@ -2000,6 +2079,7 @@ ${continueSeedFallback.slice(-2200)}
     if (!responseData) {
       throw lastError || new Error("All fallback models failed to complete the turn.");
     }
+    live?.onPhase("finishing");
 
     const rawNarrativeSource =
       responseData.narrative_text ||
