@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { rateLimit } from "@/lib/rateLimit";
 import { RETIRED_MODEL_REPLACEMENTS } from "@/lib/modelCatalog";
 import {
   UNIVERSAL_IMMERSION_AND_GRAMMAR_DIRECTIVE,
@@ -23,6 +24,8 @@ export const maxDuration = 60;
  * and direct LLM evaluation. It applies universal prose sanitization and system directives to all outputs.
  */
 export async function POST(req: Request) {
+  const limited = rateLimit(req, "turn", req.headers.get("x-user-key"));
+  if (limited) return limited;
   try {
     const body = await req.json();
 

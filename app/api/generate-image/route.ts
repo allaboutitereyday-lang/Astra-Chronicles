@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { rateLimit } from "@/lib/rateLimit";
 import { validateUserKey } from "@/lib/userAccess";
 import {
   generateProceduralLootSvg,
@@ -214,6 +215,8 @@ async function queryImageEngine(
 }
 
 export async function POST(req: Request) {
+  const limited = rateLimit(req, "image", req.headers.get("x-user-key"));
+  if (limited) return limited;
   try {
     const body = await req.json();
     const {

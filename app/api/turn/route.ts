@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { rateLimit } from "@/lib/rateLimit";
 import { validateUserKey, recordUserTurn } from "@/lib/userAccess";
 import { RETIRED_MODEL_REPLACEMENTS } from "@/lib/modelCatalog";
 import { resolveWorld } from "@/lib/worlds";
@@ -177,6 +178,8 @@ interface TurnLiveHooks {
  * The `final` event is always the last line, including for errors (non-200 status).
  */
 export async function POST(req: Request) {
+  const limited = rateLimit(req, "turn", req.headers.get("x-user-key"));
+  if (limited) return limited;
   let body: any;
   try {
     body = await req.json();

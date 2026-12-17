@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { rateLimit } from "@/lib/rateLimit";
 import fs from "fs";
 import path from "path";
 import crypto from "crypto";
@@ -69,6 +70,8 @@ function getBundlePath(userId: string): string {
 }
 
 export async function GET(req: Request) {
+  const limited = rateLimit(req, "sync");
+  if (limited) return limited;
   try {
     const { searchParams } = new URL(req.url);
     const userId = searchParams.get("userId")?.trim();
@@ -112,6 +115,8 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
+  const limited = rateLimit(req, "sync");
+  if (limited) return limited;
   try {
     const body = await req.json();
     const action = body?.action;

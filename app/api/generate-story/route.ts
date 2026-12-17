@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { rateLimit } from "@/lib/rateLimit";
 import { validateUserKey, recordUserTurn } from "@/lib/userAccess";
 import { StoryContext } from "@/types/story";
 
@@ -13,6 +14,8 @@ const GENERATE_MODELS = [
 ];
 
 export async function POST(req: Request) {
+  const limited = rateLimit(req, "helper", req.headers.get("x-user-key"));
+  if (limited) return limited;
   try {
     const headerKey = req.headers.get("x-user-key");
     const body = await req.json();

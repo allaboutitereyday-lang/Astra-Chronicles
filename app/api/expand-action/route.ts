@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { rateLimit } from "@/lib/rateLimit";
 import { RETIRED_MODEL_REPLACEMENTS } from "@/lib/modelCatalog";
 import { validateUserKey } from "@/lib/userAccess";
 import { getNarrationProseDirective } from "@/lib/narrationStyles";
@@ -96,6 +97,8 @@ function buildFallbackTwoParagraphAction(params: {
 }
 
 export async function POST(req: Request) {
+  const limited = rateLimit(req, "helper", req.headers.get("x-user-key"));
+  if (limited) return limited;
   try {
     const headerKey = req.headers.get("x-user-key");
     const body = await req.json();

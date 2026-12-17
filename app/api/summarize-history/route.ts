@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { rateLimit } from "@/lib/rateLimit";
 import { validateUserKey } from "@/lib/userAccess";
 import { buildSummaryRequest, cleanSummaryText, SUMMARY_BATCH_MAX } from "@/lib/storySummary";
 
@@ -16,6 +17,8 @@ const TIMEOUT_MS = 25_000;
  * Called by the play page in the background; see lib/storySummary.ts.
  */
 export async function POST(req: Request) {
+  const limited = rateLimit(req, "helper", req.headers.get("x-user-key"));
+  if (limited) return limited;
   let body: any;
   try {
     body = await req.json();
