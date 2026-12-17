@@ -11,7 +11,10 @@
     "start": "next start",
     "lint": "eslint",
     "electron:dev": "concurrently \"next dev\" \"wait-on http://localhost:3000 && electron .\"",
-    "electron:build": "next build && electron-builder --win"
+    "electron:build": "next build && electron-builder --win",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:record": "vitest run tests/replay --mode record -u"
   },
   "build": {
     "appId": "com.astrachronicles.app",
@@ -73,6 +76,7 @@
     "eslint-config-next": "16.3.5",
     "tailwindcss": "^4",
     "typescript": "^5",
+    "vitest": "^4.1.12",
     "wait-on": "^9.5.1"
   },
   "allowScripts": {
