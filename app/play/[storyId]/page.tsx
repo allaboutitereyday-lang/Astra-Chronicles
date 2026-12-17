@@ -3361,7 +3361,7 @@ export default function VisualNovelGame() {
     try {
       const res = await fetch("/api/analyze-avatar", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "x-user-key": accessKey },
         body: JSON.stringify({
           avatarBase64: avatarDataUrl,
           name: name || playerRef.current.name || "The Protagonist",

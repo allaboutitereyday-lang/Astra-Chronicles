@@ -3,6 +3,7 @@ import {
   describeProtagonistAvatar,
   extractProtagonistVisualDna,
 } from "@/lib/visionEncoder";
+import { validateUserKey } from "@/lib/userAccess";
 
 export const runtime = "nodejs";
 export const maxDuration = 45;
@@ -23,6 +24,15 @@ export async function POST(req: Request) {
       return NextResponse.json(
         { error: "avatarBase64 is required." },
         { status: 400 }
+      );
+    }
+
+    // Vision calls spend the server's OpenRouter credit, so require a valid access key.
+    const authCheck = validateUserKey(req.headers.get("x-user-key") || body.userAccessKey);
+    if (!authCheck.valid) {
+      return NextResponse.json(
+        { error: authCheck.error || "Access denied. Valid access key required." },
+        { status: authCheck.user?.remainingTurns === 0 ? 403 : 401 }
       );
     }
 

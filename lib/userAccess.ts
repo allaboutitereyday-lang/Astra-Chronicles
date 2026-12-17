@@ -75,19 +75,12 @@ export function getAllowedUsers(): Record<string, UserConfig> {
     console.warn("Failed to read allowed_users.json:", err);
   }
 
-  // Built-in fallback keys
-  return {
-    "ASTRA-DEV-2026": {
-      name: "Realm Architect (Admin)",
-      maxTurns: -1,
-      role: "admin",
-    },
-    "CHRONICLE-GUEST": {
-      name: "Traveling Nomad",
-      maxTurns: 250,
-      role: "guest",
-    },
-  };
+  // No built-in keys: access must be configured explicitly via ALLOWED_USERS
+  // or data/allowed_users.json (see data/allowed_users.example.json).
+  console.warn(
+    "No access keys configured. Set ALLOWED_USERS or create data/allowed_users.json; all cloud requests will be rejected."
+  );
+  return {};
 }
 
 /**
@@ -139,11 +132,10 @@ export function validateUserKey(rawKey?: string | null): {
   const allowed = getAllowedUsers();
   const matchedKey =
     Object.keys(allowed).find((k) => k.toLowerCase() === rawTrimmed.toLowerCase()) || rawTrimmed;
-  const config =
-    allowed[matchedKey] ||
-    (rawTrimmed.startsWith("sk-or-")
-      ? { name: "OpenRouter Direct Key", maxTurns: -1, role: "admin" }
-      : undefined);
+  // Only keys explicitly listed in the allowed-users config are accepted. (A previous
+  // shortcut accepted any "sk-or-..." string as unlimited admin while still billing the
+  // server's own OPENROUTER_API_KEY.)
+  const config = allowed[matchedKey];
   const key = matchedKey;
 
   if (!config) {

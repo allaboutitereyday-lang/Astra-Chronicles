@@ -11,6 +11,8 @@ export interface CloudAccountUser {
   lastSignInAt?: string;
   avatarUrl?: string;
   mode: "supabase" | "local_server";
+  /** Signed session token issued by `/api/cloud-sync` (local_server mode only). */
+  sessionToken?: string;
 }
 
 export function notifyCloudAuthChanged(): void {
@@ -441,6 +443,7 @@ export async function authenticateWithEmail(params: {
       displayName: data.user.displayName,
       provider: "local_realm",
       mode: "local_server",
+      sessionToken: typeof data.token === "string" ? data.token : undefined,
     };
 
     if (typeof window !== "undefined" && window.localStorage) {

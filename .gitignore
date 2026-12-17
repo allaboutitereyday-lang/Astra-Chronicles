@@ -58,3 +58,6 @@ next-env.d.ts
 /sprite-studio/deeb/
 
 
+
+# access keys (copy data/allowed_users.example.json to create it)
+/data/allowed_users.json

@@ -441,6 +441,9 @@ export async function parseAstraBundleFile(file: File): Promise<AstraProgression
 // CLOUD SYNC OPERATIONS (SUPABASE POSTGRES + LOCAL SERVER FALLBACK)
 // ============================================================================
 
+const LOCAL_SESSION_MISSING_ERROR =
+  "Your cloud session has expired. Please sign out and sign in again to resume Cloud Sync.";
+
 export interface CloudSyncPushResult {
   success: boolean;
   updatedAt?: string;
@@ -502,14 +505,18 @@ export async function syncProgressionToCloud(
   }
 
   // 2. Fallback / Local Server API Route (/api/cloud-sync)
+  if (!user.sessionToken) {
+    return { success: false, error: LOCAL_SESSION_MISSING_ERROR };
+  }
   try {
     const res = await fetch("/api/cloud-sync", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${user.sessionToken}`,
+      },
       body: JSON.stringify({
         action: "push",
-        userId: user.id,
-        email: user.email,
         bundle,
       }),
     });
@@ -572,12 +579,19 @@ export async function fetchCloudProgression(
   }
 
   // 2. Fallback / Local Server API Route (/api/cloud-sync)
+  if (!user.sessionToken) {
+    return { found: false, updatedAt: null, bundle: null, error: LOCAL_SESSION_MISSING_ERROR };
+  }
   try {
-    const res = await fetch(`/api/cloud-sync?userId=${encodeURIComponent(user.id)}`, {
+    const res = await fetch("/api/cloud-sync", {
       method: "GET",
       cache: "no-store",
+      headers: { Authorization: `Bearer ${user.sessionToken}` },
     });
     const data = await res.json();
+    if (res.status === 401) {
+      return { found: false, updatedAt: null, bundle: null, error: data.error || LOCAL_SESSION_MISSING_ERROR };
+    }
     if (res.ok && data.found && data.bundle) {
       return {
         found: true,
