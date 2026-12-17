@@ -139,6 +139,7 @@ import {
 import { processImageUpload } from "@/lib/imageUtils";
 import { validateKeyClientSide } from "@/lib/clientKeyValidation";
 import { fetchTurnStreaming, type TurnPhase } from "@/lib/turnStreamClient";
+import { isSummaryStale, planSummaryUpdate, summaryForPrompt, type StorySummary } from "@/lib/storySummary";
 import { ScreenTransitionOverlay, ScreenTransitionConfig } from "@/components/ScreenTransitionOverlay";
 import { GeneratedGearPiece } from "@/app/api/generate-starting-gear/route";
 import { getNarrationStyleBadge } from "@/lib/narrationStyles";
@@ -485,6 +486,8 @@ interface SaveSlotData {
   covenantState?: CausalCovenantState;
   frictionState?: CompanionFrictionState;
   activeClash?: ActiveStoryClashState | null;
+  /** Condensed events older than the turn prompt's history window. */
+  storySummary?: StorySummary | null;
 }
 
 // ------------------------------------------------------------------
@@ -2360,6 +2363,54 @@ export default function VisualNovelGame() {
   const [showAutoSaveIndicator, setShowAutoSaveIndicator] = useState(false);
 
   const [chatLog, setChatLog] = useState<ChatMessage[]>([]);
+  // Running "story so far" for events older than the turn prompt's window (lib/storySummary).
+  const storySummaryRef = useRef<StorySummary | null>(null);
+  const storySummaryInFlightRef = useRef(false);
+
+  /**
+   * After a turn: drop a summary a rewind made stale, and fold messages that have left
+   * the prompt window into the summary once enough have built up. Runs in the
+   * background; a failure just means the next turn tries again.
+   */
+  const maybeUpdateStorySummary = (log: ChatMessage[]) => {
+    if (isSummaryStale(log, storySummaryRef.current)) {
+      storySummaryRef.current = null;
+    }
+    if (storySummaryInFlightRef.current) return;
+    const base = storySummaryRef.current;
+    const plan = planSummaryUpdate(log, base);
+    if (!plan) return;
+
+    storySummaryInFlightRef.current = true;
+    const accessKey = userAuth?.key || localStorage.getItem("astra_user_key") || "";
+    fetch("/api/summarize-history", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-user-key": accessKey },
+      body: JSON.stringify({
+        ...plan,
+        playerName: playerRef.current?.name || "the protagonist",
+        storyTitle: currentStory?.title || "Untitled",
+        targetEnvironment: llmConfig.targetEnvironment,
+        modelId: llmConfig.modelId,
+      }),
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        // Apply only if nothing changed underneath: same base summary, covered message still in the log.
+        if (!json?.summary || storySummaryRef.current !== base) return;
+        if (!chatLogRef.current.some((m) => m.id === plan.throughMessageId)) return;
+        const next: StorySummary = {
+          text: json.summary,
+          throughMessageId: plan.throughMessageId,
+          updatedAt: new Date().toISOString(),
+        };
+        storySummaryRef.current = next;
+      })
+      .catch((err) => console.warn("Story summary update failed:", err))
+      .finally(() => {
+        storySummaryInFlightRef.current = false;
+      });
+  };
   const [choices, setChoices] = useState<string[]>([]);
   const dialogueFeedRef = useRef<HTMLDivElement | null>(null);
   const isResumingSaveRef = useRef(false);
@@ -5116,6 +5167,7 @@ export default function VisualNovelGame() {
       covenantState: systemState.covenantState,
       frictionState: frictionState || undefined,
       activeClash: activeClash || null,
+      storySummary: storySummaryRef.current,
     };
 
     try {
@@ -5185,6 +5237,7 @@ export default function VisualNovelGame() {
         covenantState: finalSystemState?.covenantState,
         frictionState: override?.frictionState !== undefined ? (override.frictionState || undefined) : (frictionState || undefined),
         activeClash: finalActiveClash,
+        storySummary: storySummaryRef.current,
       };
 
       await saveGameSlot(0, payload);
@@ -5238,6 +5291,7 @@ export default function VisualNovelGame() {
       covenantState: systemState.covenantState,
       frictionState: frictionState || undefined,
       activeClash: activeClash || null,
+      storySummary: storySummaryRef.current,
     };
 
     try {
@@ -5482,6 +5536,7 @@ export default function VisualNovelGame() {
     setMemories(data.memories || []);
     chatLogRef.current = data.chatLog || [];
     setChatLog(data.chatLog || []);
+    storySummaryRef.current = data.storySummary || null;
     if (data.systemState) {
       const normSys = normalizeSystemState(data.systemState, safeLoadedPlayer.level || 1);
       systemStateRef.current = normSys;
@@ -5928,6 +5983,7 @@ export default function VisualNovelGame() {
           max_tokens: llmConfig.max_tokens,
           repetition_penalty: llmConfig.repetition_penalty,
           narrativeDepth: llmConfig.narrativeDepth,
+          storySummary: summaryForPrompt(curLog, storySummaryRef.current),
           recentHistory: curLog.slice(0, latestCharIdx).slice(-20).map((m) => ({
             speaker: m.speakerName,
             text: m.text,
@@ -6590,6 +6646,7 @@ export default function VisualNovelGame() {
           max_tokens: llmConfig.max_tokens,
           repetition_penalty: llmConfig.repetition_penalty,
           narrativeDepth: llmConfig.narrativeDepth,
+          storySummary: summaryForPrompt(chatBeforeTurn, storySummaryRef.current),
           recentHistory: chatBeforeTurn.slice(-24).map((m) => ({
             speaker: m.speakerName,
             text: m.text,
@@ -7791,6 +7848,7 @@ export default function VisualNovelGame() {
       ];
       chatLogRef.current = updatedChatLog;
       setChatLog(updatedChatLog);
+      maybeUpdateStorySummary(updatedChatLog);
 
       if (!isCustom) {
         // Run typewriter on the LLM-generated protagonist execution

@@ -20,6 +20,7 @@ import {
 import { cleanStreamingProse, streamChatCompletion, throttleLatest } from "@/lib/llmStream";
 import { buildCacheableSystemMessage, cachedPromptTokens } from "@/lib/promptCache";
 import { replaceRetiredModel } from "@/lib/modelCatalog";
+import { storySummaryPromptBlock } from "@/lib/storySummary";
 import {
   buildActiveSpeakerPersonaLock,
   getCompanionPersonaFingerprint,
@@ -502,6 +503,8 @@ export async function executeOocTwoPassTurn(params: {
   knowledgeGateDirective?: string;
   earnedRomanceDirective?: string;
   plotMemories?: string[];
+  /** Condensed events older than the recent-history window (lib/storySummary). */
+  storySummary?: string;
   pinnedMemories?: string[];
   speakerKnownFacts?: string[];
   turnNumber: number;
@@ -614,7 +617,7 @@ ${
   companionRelationshipLedgerLines.length > 0
     ? `[TIER 2 — PRESENT HEROINE EMOTIONAL STATE & SHARED CORE MEMORIES]:\n${companionRelationshipLedgerLines.join("\n")}\n\n`
     : ""
-}[TIER 3 — EPISODIC STORY ARCHIVE & RUNNING CALLBACK LEDGER (PROPS, GAGS, NICKNAMES & PROMISES)]:
+}${storySummaryPromptBlock(params.storySummary)}[TIER 3 — EPISODIC STORY ARCHIVE & RUNNING CALLBACK LEDGER (PROPS, GAGS, NICKNAMES & PROMISES)]:
 ${
   plotMemList.length > 0
     ? plotMemList.map((m, idx) => `  [Chronicle Beat #${idx + 1}]: ${m}`).join("\n")

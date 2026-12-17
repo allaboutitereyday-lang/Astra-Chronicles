@@ -4,6 +4,7 @@ import { RETIRED_MODEL_REPLACEMENTS } from "@/lib/modelCatalog";
 import { resolveWorld } from "@/lib/worlds";
 import { sanitizeTurnResponse } from "@/lib/turnStateSchema";
 import { resolveTurnLoot } from "@/lib/lootRules";
+import { storySummaryPromptBlock } from "@/lib/storySummary";
 import { evaluateRelicSynergies, buildSynergyPromptDirective } from "@/lib/relicSynergies";
 import { getNarrationProseDirective, NarrativeDepthMode } from "@/lib/narrationStyles";
 import {
@@ -244,6 +245,7 @@ async function handleTurn(req: Request, body: any, live?: TurnLiveHooks): Promis
       playerAvatarBase64,
       narrationStyle,
       plotMemories = [],
+      storySummary = "",
       recentHistory = [],
       userAccessKey,
       systemState,
@@ -1537,7 +1539,7 @@ ${
   Array.isArray(playerProfile?.pinnedMemories) && playerProfile.pinnedMemories.length > 0
     ? `[PINNED CORE CANON FACTS — PERMANENT & NON-NEGOTIABLE (NEVER FORGET OR CONTRADICT)]:\n${playerProfile.pinnedMemories.map((pm: string, idx: number) => `  ★ [Pinned Canon #${idx + 1}]: ${pm}`).join("\n")}\n\n`
     : ""
-}${
+}${storySummaryPromptBlock(storySummary)}${
   Array.isArray(plotMemories) && plotMemories.length > 0
     ? plotMemories.map((m: string, idx: number) => `  [Chronicle Beat ${idx + 1}]: ${m}`).join("\n")
     : "  * Journey commenced. First mutual encounter."
@@ -1711,6 +1713,7 @@ ${continueSeedFallback.slice(-2200)}
           knowledgeGateDirective,
           earnedRomanceDirective: dynamicRomanceDirective,
           plotMemories: Array.isArray(plotMemories) ? plotMemories : [],
+          storySummary: typeof storySummary === "string" ? storySummary : "",
           pinnedMemories: Array.isArray(playerProfile?.pinnedMemories)
             ? playerProfile.pinnedMemories
             : [],
