@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { validateUserKey, recordUserTurn } from "@/lib/userAccess";
 import { RETIRED_MODEL_REPLACEMENTS } from "@/lib/modelCatalog";
 import { resolveWorld } from "@/lib/worlds";
+import { sanitizeTurnResponse } from "@/lib/turnStateSchema";
 import { evaluateRelicSynergies, buildSynergyPromptDirective } from "@/lib/relicSynergies";
 import { getNarrationProseDirective, NarrativeDepthMode } from "@/lib/narrationStyles";
 import {
@@ -1988,6 +1989,18 @@ ${continueSeedFallback.slice(-2200)}
       throw lastError || new Error("All fallback models failed to complete the turn.");
     }
     live?.onPhase("finishing");
+
+    // Repair the shape of the model's state fields before anything applies them.
+    const stateCheck = sanitizeTurnResponse(responseData);
+    responseData = stateCheck.data;
+    if (stateCheck.issues.length > 0) {
+      console.warn(
+        `[turn] repaired ${stateCheck.issues.length} model state field(s): ${stateCheck.issues
+          .slice(0, 8)
+          .map((i) => `${i.path} (${i.problem})`)
+          .join("; ")}`
+      );
+    }
 
     const rawNarrativeSource =
       responseData.narrative_text ||
