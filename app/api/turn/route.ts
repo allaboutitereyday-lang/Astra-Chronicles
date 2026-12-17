@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { validateUserKey, recordUserTurn } from "@/lib/userAccess";
+import { RETIRED_MODEL_REPLACEMENTS } from "@/lib/modelCatalog";
 import { evaluateRelicSynergies, buildSynergyPromptDirective } from "@/lib/relicSynergies";
 import { getNarrationProseDirective, NarrativeDepthMode } from "@/lib/narrationStyles";
 import {
@@ -120,19 +121,16 @@ export const runtime = "nodejs";
 export const maxDuration = 90;
 
 const FALLBACK_MODELS = [
-  "google/gemini-2.5-flash",
+  "google/gemini-3.5-flash-lite",
   "deepseek/deepseek-v3.2",
   "thedrummer/cydonia-24b-v4.1",
-  "sao10k/l3.1-euryale-70b",
-  "anthracite-org/magnum-v4-72b",
+  "thedrummer/skyfall-36b-v2",
+  "thedrummer/unslopnemo-12b",
   "sao10k/l3-lunaris-8b",
 ];
 
-const LEGACY_MODEL_MIGRATIONS: Record<string, string> = {
-  "nousresearch/hermes-3-llama-3.1-70b": "nousresearch/hermes-4-405b",
-  "nousresearch/hermes-3-llama-3.1-405b": "nousresearch/hermes-4-405b",
-  "deepseek/deepseek-chat": "deepseek/deepseek-v3.2",
-};
+// Saved settings may still name a model OpenRouter has retired; see lib/modelCatalog.ts.
+const LEGACY_MODEL_MIGRATIONS: Record<string, string> = RETIRED_MODEL_REPLACEMENTS;
 
 /**
  * Only enable OpenRouter `response_format: { type: "json_object" }` on models with native
@@ -1859,7 +1857,7 @@ ${continueSeedFallback.slice(-2200)}
             normalizedRequestedModel === "orchestrated-hybrid" ||
             normalizedRequestedModel === "ooc-two-pass-sonnet" ||
             !normalizedRequestedModel
-              ? "google/gemini-2.5-flash"
+              ? "google/gemini-3.5-flash-lite"
               : normalizedRequestedModel === "orchestrated-hybrid-deepseek" ||
                 normalizedRequestedModel === "ooc-two-pass-deepseek"
               ? "deepseek/deepseek-v3.2"

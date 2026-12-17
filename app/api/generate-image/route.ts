@@ -26,12 +26,11 @@ const OPENROUTER_IMAGE_MODELS = [
   "bytedance-seed/seedream-4.5",          // Seedream 4.5 (Exceptional fantasy concept art)
   "bytedance-seed/seedream-5-0-flash",    // Seedream 5.0 Flash
   "black-forest-labs/flux-3-image",       // FLUX 3 Image
-  "openai/gpt-image-1-mini",              // OpenAI GPT Image Mini
   "google/gemini-nano-banana-2.1",        // Nano Banana 2.1 (Classic fallback)
 ];
 
 const FAST_LLM_MODELS = [
-  "google/gemini-2.5-flash",
+  "google/gemini-3.5-flash-lite",
   "deepseek/deepseek-v3.2",
   "thedrummer/cydonia-24b-v4.1",
 ];

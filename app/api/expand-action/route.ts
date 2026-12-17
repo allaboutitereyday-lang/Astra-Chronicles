@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { RETIRED_MODEL_REPLACEMENTS } from "@/lib/modelCatalog";
 import { validateUserKey } from "@/lib/userAccess";
 import { getNarrationProseDirective } from "@/lib/narrationStyles";
 import { sanitizeVisualNovelProse, humanizeGearForProse, humanizeLocationForProse } from "@/lib/proseSanitizer";
@@ -18,18 +19,15 @@ export const runtime = "nodejs";
 export const maxDuration = 60;
 
 const EXPAND_MODELS = [
-  "google/gemini-2.5-flash",
+  "google/gemini-3.5-flash-lite",
   "deepseek/deepseek-v3.2",
   "thedrummer/cydonia-24b-v4.1",
-  "sao10k/l3.1-euryale-70b",
+  "thedrummer/skyfall-36b-v2",
   "sao10k/l3-lunaris-8b",
 ];
 
-const LEGACY_MODEL_MIGRATIONS: Record<string, string> = {
-  "nousresearch/hermes-3-llama-3.1-70b": "nousresearch/hermes-4-405b",
-  "nousresearch/hermes-3-llama-3.1-405b": "nousresearch/hermes-4-405b",
-  "deepseek/deepseek-chat": "deepseek/deepseek-v3.2",
-};
+// Saved settings may still name a model OpenRouter has retired; see lib/modelCatalog.ts.
+const LEGACY_MODEL_MIGRATIONS: Record<string, string> = RETIRED_MODEL_REPLACEMENTS;
 
 function shouldUseJsonObjectFormat(model: string): boolean {
   const m = (model || "").toLowerCase();

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { RETIRED_MODEL_REPLACEMENTS } from "@/lib/modelCatalog";
 import {
   UNIVERSAL_IMMERSION_AND_GRAMMAR_DIRECTIVE,
   UNIVERSE_STATE_AND_MEMORY_CHECKLIST,
@@ -114,11 +115,8 @@ ${UNIVERSE_STATE_AND_MEMORY_CHECKLIST}`,
       }
 
       endpointUrl = "https://openrouter.ai/api/v1/chat/completions";
-      const legacyMap: Record<string, string> = {
-        "nousresearch/hermes-3-llama-3.1-70b": "nousresearch/hermes-4-405b",
-        "nousresearch/hermes-3-llama-3.1-405b": "nousresearch/hermes-4-405b",
-        "deepseek/deepseek-chat": "deepseek/deepseek-v3.2",
-      };
+      // Saved settings may still name a model OpenRouter has retired; see lib/modelCatalog.ts.
+      const legacyMap: Record<string, string> = RETIRED_MODEL_REPLACEMENTS;
       const normalizedModelId = modelId ? (legacyMap[modelId] || modelId) : "";
       const resolvedModelId =
         normalizedModelId === "ooc-two-pass-sonnet"
@@ -126,9 +124,9 @@ ${UNIVERSE_STATE_AND_MEMORY_CHECKLIST}`,
           : normalizedModelId === "ooc-two-pass-deepseek"
           ? "deepseek/deepseek-v3.2"
           : normalizedModelId === "orchestrated-hybrid" || normalizedModelId === "orchestrated-hybrid-deepseek"
-          ? "sao10k/l3.1-euryale-70b"
+          ? "thedrummer/skyfall-36b-v2"
           : normalizedModelId;
-      targetModel = resolvedModelId || "sao10k/l3.1-euryale-70b";
+      targetModel = resolvedModelId || "thedrummer/skyfall-36b-v2";
       headers = {
         "Content-Type": "application/json",
         Authorization: `Bearer ${apiKey}`,

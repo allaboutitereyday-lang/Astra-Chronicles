@@ -19,6 +19,7 @@ import {
 } from "@/lib/narrationStyles";
 import { cleanStreamingProse, streamChatCompletion, throttleLatest } from "@/lib/llmStream";
 import { buildCacheableSystemMessage, cachedPromptTokens } from "@/lib/promptCache";
+import { replaceRetiredModel } from "@/lib/modelCatalog";
 import {
   buildActiveSpeakerPersonaLock,
   getCompanionPersonaFingerprint,
@@ -219,8 +220,8 @@ ${lines.join("\n")}`;
 
 export const UNCENSORED_RP_MODELS = [
   "deepseek/deepseek-v3.2",
-  "sao10k/l3.1-euryale-70b",
-  "anthracite-org/magnum-v4-72b",
+  "thedrummer/skyfall-36b-v2",
+  "thedrummer/unslopnemo-12b",
   "thedrummer/cydonia-24b-v4.1",
   "nousresearch/hermes-4-405b",
   "sao10k/l3-lunaris-8b",
@@ -233,6 +234,8 @@ export function isExplicitUncensoredModel(modelId?: string | null): boolean {
     m.includes("deepseek") ||
     m.includes("euryale") ||
     m.includes("magnum") ||
+    m.includes("skyfall") ||
+    m.includes("unslopnemo") ||
     m.includes("cydonia") ||
     m.includes("hermes") ||
     m.includes("lunaris") ||
@@ -299,6 +302,37 @@ export function isIntimateSceneContext(params: {
   return intimatePattern.test(corpus);
 }
 
+// Words that on their own signal a sexual or undressing scene.
+const EXPLICIT_PROSE_PATTERN =
+  /\b(undress(?:es|ed|ing)?|unbutton(?:s|ed|ing)?\s+(?:her|his|my|your)\s+(?:shirt|blouse|dress|jeans|pants)|naked|nude|breasts?|nipples?|cleavage|panties|lingerie|bra\b|underwear|straddl(?:e|es|ed|ing)|grind(?:s|ing)?\s+(?:against|on|into)|moan(?:s|ed|ing)?|aroused|arousal|climax(?:ed|es|ing)?|orgasm\w*|grop(?:e|es|ed|ing)|make\s+out|making\s+out|made\s+out|inner\s+thighs?|footplay)\b/gi;
+
+// Words that can be romantic but also appear in ordinary prose ("licked his
+// lips", "fell into bed"); only several different ones together suggest intimacy.
+// Plain body and movement words (knees, ankle, toes, shiver, gasp, kneel,
+// barefoot, bite) are left out entirely: they are too common in action writing.
+const SUGGESTIVE_PROSE_PATTERN =
+  /\b(kiss(?:es|ed|ing)?|lips|tongue|thighs?|lap|caress(?:es|ed|ing)?|strok(?:e|es|ed|ing)|bed|mattress|sheets|towel|stockings|collarbone|lust|pinned|spank\w*|lick(?:s|ed)?|suck(?:s|ed)?|obey|submit|submission|dominate|intimate)\b/gi;
+
+/**
+ * Stricter intimacy test for text the model itself wrote. Literary prose is
+ * full of words like "lips", "bed" or "shiver", so one of those alone no longer
+ * flags a scene: it takes an explicit term, or at least three different
+ * suggestive ones. Used only to pick the Pass 2 (state & choices) model chain.
+ */
+export function proseShowsIntimateScene(prose?: string | null): boolean {
+  const text = String(prose || "");
+  if (!text) return false;
+  EXPLICIT_PROSE_PATTERN.lastIndex = 0;
+  if (EXPLICIT_PROSE_PATTERN.test(text)) return true;
+  // Rough stemming so "kiss" and "kissed" count once.
+  const distinct = new Set(
+    (text.match(SUGGESTIVE_PROSE_PATTERN) || []).map((w) =>
+      w.toLowerCase().replace(/(ing|ed|es|s)$/, "")
+    )
+  );
+  return distinct.size >= 3;
+}
+
 /**
  * Resolves the model chain for generating player choices (Pass 2, /api/generate-choices, /api/expand-action).
  * When `isIntimate` is true, strictly prioritizes uncensored LLMs so choices are never sanitized or refused.
@@ -307,7 +341,7 @@ export function resolveChoiceModelChain(
   requestedModel?: string | null,
   isIntimate: boolean = false
 ): string[] {
-  const m = String(requestedModel || "").trim();
+  const m = replaceRetiredModel(String(requestedModel || "").trim());
   const specificUncensored =
     m.includes("/") && isExplicitUncensoredModel(m) ? m : null;
 
@@ -326,17 +360,17 @@ export function resolveChoiceModelChain(
     return [
       specificUncensored,
       "deepseek/deepseek-v3.2",
-      "google/gemini-2.5-flash",
+      "google/gemini-3.5-flash-lite",
       "thedrummer/cydonia-24b-v4.1",
       "sao10k/l3-lunaris-8b",
-    ];
+    ].filter((candidate, idx, arr) => arr.indexOf(candidate) === idx);
   }
 
   return [
-    "google/gemini-2.5-flash",
+    "google/gemini-3.5-flash-lite",
     "deepseek/deepseek-v3.2",
     "thedrummer/cydonia-24b-v4.1",
-    "sao10k/l3.1-euryale-70b",
+    "thedrummer/skyfall-36b-v2",
     "sao10k/l3-lunaris-8b",
   ];
 }
@@ -348,14 +382,14 @@ export function resolveCreativeModelChain(
   requestedModel?: string,
   isIntimate: boolean = false
 ): string[] {
-  const m = String(requestedModel || "").trim();
+  const m = replaceRetiredModel(String(requestedModel || "").trim());
   if (isIntimate) {
     const specificUncensored =
       m.includes("/") && isExplicitUncensoredModel(m) ? m : null;
     const uncensoredChain = [
       "deepseek/deepseek-v3.2",
-      "sao10k/l3.1-euryale-70b",
-      "anthracite-org/magnum-v4-72b",
+      "thedrummer/skyfall-36b-v2",
+      "thedrummer/unslopnemo-12b",
       "thedrummer/cydonia-24b-v4.1",
       "nousresearch/hermes-4-405b",
       "sao10k/l3-lunaris-8b",
@@ -368,8 +402,8 @@ export function resolveCreativeModelChain(
   const defaults = [
     "anthropic/claude-sonnet-4.6",
     "deepseek/deepseek-v3.2",
-    "sao10k/l3.1-euryale-70b",
-    "google/gemini-2.5-flash",
+    "thedrummer/skyfall-36b-v2",
+    "google/gemini-3.5-flash-lite",
   ];
 
   if (
@@ -388,10 +422,10 @@ export function resolveCreativeModelChain(
   ) {
     return [
       "deepseek/deepseek-v3.2",
-      "sao10k/l3.1-euryale-70b",
-      "anthracite-org/magnum-v4-72b",
+      "thedrummer/skyfall-36b-v2",
+      "thedrummer/unslopnemo-12b",
       "anthropic/claude-sonnet-4.6",
-      "google/gemini-2.5-flash",
+      "google/gemini-3.5-flash-lite",
     ];
   }
 
@@ -883,14 +917,9 @@ Output your plain-text response in EXACTLY two sections separated by "=== SCENE 
   const isAshVelvet = params.storyId === "ash-and-velvet";
   const isIntimateTurnPass2 =
     isIntimateTurnPrePass1 ||
-    isIntimateSceneContext({
-      actionText: parsedOoc.inCharacterAction,
-      narrativeText: extractedNarrativeProse,
-      recentHistory: params.recentHistory,
-      presentCompanions: params.presentCompanions,
-      storyId: params.storyId,
-      location: params.location,
-    });
+    // The action, history and companion signals were already checked before Pass 1;
+    // here only the newly written prose is added, with the stricter prose test.
+    proseShowsIntimateScene(extractedNarrativeProse);
   const presentNamesList = params.presentCompanions.map((c) => c.name);
   const fullCastNamesList =
     Array.isArray(params.allCastNames) && params.allCastNames.length > 0
@@ -1110,6 +1139,12 @@ ${extractedPlayerExecution ? `PROTAGONIST EXECUTION:\n${extractedPlayerExecution
       });
 
       if (!pass2Res.ok) {
+        const errBody = await pass2Res.text().catch(() => "");
+        console.warn(
+          `OOC Pass 2 extractor on ${candidateStateModel} returned HTTP ${pass2Res.status}, trying next model: ${
+            extractOpenRouterErrorInfo(pass2Res.status, errBody).detail
+          }`
+        );
         continue;
       }
 

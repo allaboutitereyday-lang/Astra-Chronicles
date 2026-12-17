@@ -6,9 +6,9 @@ export const runtime = "nodejs";
 export const maxDuration = 60;
 
 const GENERATE_MODELS = [
-  "google/gemini-2.5-flash",
+  "google/gemini-3.5-flash-lite",
   "deepseek/deepseek-v3.2",
-  "sao10k/l3.1-euryale-70b",
+  "thedrummer/skyfall-36b-v2",
   "thedrummer/cydonia-24b-v4.1",
 ];
 

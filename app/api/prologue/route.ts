@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { RETIRED_MODEL_REPLACEMENTS } from "@/lib/modelCatalog";
 import { validateUserKey, recordUserTurn } from "@/lib/userAccess";
 import { getNarrationProseDirective, NarrativeDepthMode } from "@/lib/narrationStyles";
 import {
@@ -33,19 +34,16 @@ export const runtime = "nodejs";
 export const maxDuration = 60;
 
 const PROLOGUE_MODELS = [
-  "google/gemini-2.5-flash",
+  "google/gemini-3.5-flash-lite",
   "deepseek/deepseek-v3.2",
   "thedrummer/cydonia-24b-v4.1",
-  "sao10k/l3.1-euryale-70b",
-  "anthracite-org/magnum-v4-72b",
+  "thedrummer/skyfall-36b-v2",
+  "thedrummer/unslopnemo-12b",
   "sao10k/l3-lunaris-8b",
 ];
 
-const LEGACY_MODEL_MIGRATIONS: Record<string, string> = {
-  "nousresearch/hermes-3-llama-3.1-70b": "nousresearch/hermes-4-405b",
-  "nousresearch/hermes-3-llama-3.1-405b": "nousresearch/hermes-4-405b",
-  "deepseek/deepseek-chat": "deepseek/deepseek-v3.2",
-};
+// Saved settings may still name a model OpenRouter has retired; see lib/modelCatalog.ts.
+const LEGACY_MODEL_MIGRATIONS: Record<string, string> = RETIRED_MODEL_REPLACEMENTS;
 
 function shouldUseJsonObjectFormat(model: string): boolean {
   const m = (model || "").toLowerCase();
@@ -56,7 +54,13 @@ function getModelMaxTokens(model: string, baseMaxTokens: number): number {
   const m = (model || "").toLowerCase();
   if (m.includes("mythomax")) return Math.min(baseMaxTokens, 1100);
   if (m.includes("lunaris-8b")) return Math.min(baseMaxTokens, 1800);
-  if (m.includes("cydonia") || m.includes("euryale") || m.includes("magnum")) {
+  if (
+    m.includes("cydonia") ||
+    m.includes("euryale") ||
+    m.includes("magnum") ||
+    m.includes("skyfall") ||
+    m.includes("unslopnemo")
+  ) {
     return Math.min(baseMaxTokens, 2600);
   }
   return Math.min(baseMaxTokens, 3200);
@@ -694,7 +698,7 @@ Generate the dynamic opening prologue according to the instructions. Ensure all 
       normalizedRequestedModel === "orchestrated-hybrid" ||
       normalizedRequestedModel === "ooc-two-pass-sonnet" ||
       !normalizedRequestedModel
-        ? "google/gemini-2.5-flash"
+        ? "google/gemini-3.5-flash-lite"
         : normalizedRequestedModel === "orchestrated-hybrid-deepseek" ||
           normalizedRequestedModel === "ooc-two-pass-deepseek"
         ? "deepseek/deepseek-v3.2"
