@@ -779,7 +779,10 @@ function LitRPGTrialsContent() {
       // Trigger AI narrative synthesis with Co-Op companion, active stance, and causal modifier
       fetch("/api/generate-combat-blurb", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "x-user-key": (typeof window !== "undefined" && localStorage.getItem("astra_access_key")) || "",
+        },
         body: JSON.stringify({
           actionType,
           actionName,

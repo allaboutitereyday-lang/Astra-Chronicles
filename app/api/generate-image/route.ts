@@ -235,7 +235,15 @@ export async function POST(req: Request) {
       genre,
     } = body;
 
-    const apiKey = process.env.OPENROUTER_API_KEY;
+    // Paid image and prompt models need a valid access key. Without one the route keeps
+    // to its free paths (local ComfyUI, built-in art), as it does when no OpenRouter key
+    // is configured.
+    const accessKey = req.headers.get("x-user-key") || userAccessKey;
+    const authCheck = validateUserKey(accessKey);
+    if (!authCheck.valid && process.env.OPENROUTER_API_KEY) {
+      console.warn("[generate-image] no valid access key; using free image paths only");
+    }
+    const apiKey = authCheck.valid ? process.env.OPENROUTER_API_KEY : undefined;
 
     // -------------------------------------------------------------
     // 1. SCENE CONTEXT GENERATION (FULL MULTI-TURN CONTEXT ENGINE)

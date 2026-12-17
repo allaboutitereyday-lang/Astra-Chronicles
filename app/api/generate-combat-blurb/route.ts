@@ -140,7 +140,9 @@ export async function POST(req: Request) {
     const accessKey = headerKey || userAccessKey;
     const authCheck = validateUserKey(accessKey);
 
-    const apiKey = process.env.OPENROUTER_API_KEY;
+    // Without a valid access key, write the blurb procedurally instead of spending the
+    // server's OpenRouter credit.
+    const apiKey = authCheck.valid ? process.env.OPENROUTER_API_KEY : undefined;
     if (!apiKey) {
       return NextResponse.json({
         blurb: generateProceduralBlurb(

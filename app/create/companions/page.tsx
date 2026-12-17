@@ -272,7 +272,10 @@ export default function CreateCompanionsPage() {
     try {
       const res = await fetch("/api/generate-image", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "x-user-key": localStorage.getItem("astra_access_key") || "",
+        },
         body: JSON.stringify({
           prompt: targetComp.visualPrompt,
           seed: targetComp.seed || newLockedSeed,
