@@ -238,15 +238,19 @@ export const CLOUD_MODELS = [
  */
 export async function sendRoleplayTurn(
   messages: ChatMessage[],
-  config: LlmConfig
+  config: LlmConfig,
+  accessKey?: string
 ): Promise<RoleplayApiResponse> {
   const normalizedId = normalizeLegacyModelId(config.modelId);
   const resolvedModel = isHybridModelId(normalizedId) ? "sao10k/l3.1-euryale-70b" : normalizedId;
+  const storedKey =
+    accessKey ?? (typeof window !== "undefined" ? localStorage.getItem("astra_access_key") || "" : "");
 
   const res = await fetch("/api/roleplay", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
+      "x-user-key": storedKey,
     },
     body: JSON.stringify({
       targetEnvironment: "cloud",

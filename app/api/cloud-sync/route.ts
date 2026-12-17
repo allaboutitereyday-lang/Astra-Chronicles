@@ -9,6 +9,7 @@ interface StoredAccount {
   id: string;
   email: string;
   displayName: string;
+  /** `scrypt$<saltHex>$<hashHex>`, or a legacy unsalted SHA-256 hex digest (upgraded on next sign-in). */
   passwordHash: string;
   createdAt: string;
 }
@@ -22,10 +23,14 @@ interface StoredCloudBundle {
 
 const CLOUD_DIR = path.join(process.cwd(), "data", "cloud_saves");
 const ACCOUNTS_FILE = path.join(CLOUD_DIR, "accounts.json");
+const SECRET_FILE = path.join(CLOUD_DIR, ".session_secret");
+const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
+const SCRYPT_KEYLEN = 64;
 
 // In-memory fallback for environments where disk writes are restricted
 const memoryAccounts: Record<string, StoredAccount> = {};
 const memoryBundles: Record<string, StoredCloudBundle> = {};
+let cachedSecret: Buffer | null = null;
 
 function ensureDir() {
   try {
@@ -35,12 +40,125 @@ function ensureDir() {
   } catch {}
 }
 
-function hashPassword(email: string, password: string): string {
+// ---------------------------------------------------------------------------
+// Session tokens (HMAC-signed, stateless)
+// ---------------------------------------------------------------------------
+
+/**
+ * Signing secret: CLOUD_SYNC_SECRET env var, else a random secret persisted
+ * next to the saves (generated on first use). If neither can be persisted,
+ * a per-process secret is used and sessions end when the server restarts.
+ */
+function getSessionSecret(): Buffer {
+  if (cachedSecret) return cachedSecret;
+
+  const envSecret = process.env.CLOUD_SYNC_SECRET?.trim();
+  if (envSecret) {
+    cachedSecret = Buffer.from(envSecret, "utf-8");
+    return cachedSecret;
+  }
+
+  try {
+    if (fs.existsSync(SECRET_FILE)) {
+      const stored = fs.readFileSync(SECRET_FILE, "utf-8").trim();
+      if (stored.length >= 64) {
+        cachedSecret = Buffer.from(stored, "hex");
+        return cachedSecret;
+      }
+    }
+  } catch {}
+
+  const generated = crypto.randomBytes(32);
+  try {
+    ensureDir();
+    fs.writeFileSync(SECRET_FILE, generated.toString("hex"), { encoding: "utf-8", mode: 0o600 });
+  } catch {
+    console.warn("[cloud-sync] Could not persist session secret; sessions will reset on server restart.");
+  }
+  cachedSecret = generated;
+  return cachedSecret;
+}
+
+function sign(payload: string): string {
+  return crypto.createHmac("sha256", getSessionSecret()).update(payload).digest("base64url");
+}
+
+function issueSessionToken(userId: string): string {
+  const payload = Buffer.from(
+    JSON.stringify({ uid: userId, exp: Date.now() + SESSION_TTL_MS })
+  ).toString("base64url");
+  return `${payload}.${sign(payload)}`;
+}
+
+/** Returns the authenticated user id, or null if the token is missing, forged or expired. */
+function verifySessionToken(req: Request): string | null {
+  const header = req.headers.get("authorization") || "";
+  const match = /^Bearer\s+(.+)$/i.exec(header.trim());
+  if (!match) return null;
+
+  const [payload, signature] = match[1].split(".");
+  if (!payload || !signature) return null;
+
+  const expected = Buffer.from(sign(payload));
+  const given = Buffer.from(signature);
+  if (expected.length !== given.length || !crypto.timingSafeEqual(expected, given)) {
+    return null;
+  }
+
+  try {
+    const decoded = JSON.parse(Buffer.from(payload, "base64url").toString("utf-8"));
+    if (typeof decoded?.uid !== "string" || typeof decoded?.exp !== "number") return null;
+    if (decoded.exp < Date.now()) return null;
+    return decoded.uid;
+  } catch {
+    return null;
+  }
+}
+
+function unauthorized() {
+  return NextResponse.json(
+    { error: "Cloud session expired or missing. Please sign in again." },
+    { status: 401 }
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Password hashing
+// ---------------------------------------------------------------------------
+
+function hashPassword(password: string): string {
+  const salt = crypto.randomBytes(16);
+  const hash = crypto.scryptSync(password, salt, SCRYPT_KEYLEN);
+  return `scrypt$${salt.toString("hex")}$${hash.toString("hex")}`;
+}
+
+function legacyHash(email: string, password: string): string {
   return crypto
     .createHash("sha256")
     .update(`astra_salt_v1:${email.toLowerCase().trim()}:${password}`)
     .digest("hex");
 }
+
+function safeEqualHex(a: string, b: string): boolean {
+  const ab = Buffer.from(a, "hex");
+  const bb = Buffer.from(b, "hex");
+  return ab.length === bb.length && ab.length > 0 && crypto.timingSafeEqual(ab, bb);
+}
+
+function verifyPassword(account: StoredAccount, password: string): boolean {
+  const stored = account.passwordHash || "";
+  if (stored.startsWith("scrypt$")) {
+    const [, saltHex, hashHex] = stored.split("$");
+    if (!saltHex || !hashHex) return false;
+    const computed = crypto.scryptSync(password, Buffer.from(saltHex, "hex"), SCRYPT_KEYLEN);
+    return safeEqualHex(computed.toString("hex"), hashHex);
+  }
+  return safeEqualHex(legacyHash(account.email, password), stored);
+}
+
+// ---------------------------------------------------------------------------
+// Storage
+// ---------------------------------------------------------------------------
 
 function sanitizeUserId(raw: string): string {
   return raw.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 80);
@@ -68,14 +186,25 @@ function getBundlePath(userId: string): string {
   return path.join(CLOUD_DIR, `bundle_${sanitizeUserId(userId)}.json`);
 }
 
+function authResponse(account: StoredAccount) {
+  return NextResponse.json({
+    user: {
+      id: account.id,
+      email: account.email,
+      displayName: account.displayName,
+    },
+    token: issueSessionToken(account.id),
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Handlers
+// ---------------------------------------------------------------------------
+
 export async function GET(req: Request) {
   try {
-    const { searchParams } = new URL(req.url);
-    const userId = searchParams.get("userId")?.trim();
-
-    if (!userId) {
-      return NextResponse.json({ error: "Missing userId parameter." }, { status: 400 });
-    }
+    const userId = verifySessionToken(req);
+    if (!userId) return unauthorized();
 
     const safeId = sanitizeUserId(userId);
     const filePath = getBundlePath(safeId);
@@ -130,101 +259,59 @@ export async function POST(req: Request) {
 
       const accounts = loadAccounts();
       const existing = accounts[email];
-      const hashed = hashPassword(email, password);
 
-      if (action === "register") {
-        if (existing) {
-          // If password matches, allow seamless sign-in
-          if (existing.passwordHash === hashed) {
-            return NextResponse.json({
-              user: {
-                id: existing.id,
-                email: existing.email,
-                displayName: existing.displayName,
-              },
-            });
-          }
+      if (existing) {
+        if (!verifyPassword(existing, password)) {
           return NextResponse.json(
-            { error: "An account with this email already exists. Please sign in instead." },
-            { status: 409 }
+            {
+              error:
+                action === "register"
+                  ? "An account with this email already exists. Please sign in instead."
+                  : "Incorrect email or password.",
+            },
+            { status: action === "register" ? 409 : 401 }
           );
         }
-
-        const id = `usr_${crypto.createHash("md5").update(email).digest("hex").slice(0, 16)}`;
-        const newAccount: StoredAccount = {
-          id,
-          email,
-          displayName,
-          passwordHash: hashed,
-          createdAt: new Date().toISOString(),
-        };
-        accounts[email] = newAccount;
-        saveAccounts(accounts);
-
-        return NextResponse.json({
-          user: {
-            id: newAccount.id,
-            email: newAccount.email,
-            displayName: newAccount.displayName,
-          },
-        });
+        // Upgrade legacy unsalted hashes transparently on successful sign-in.
+        if (!existing.passwordHash.startsWith("scrypt$")) {
+          existing.passwordHash = hashPassword(password);
+          accounts[email] = existing;
+          saveAccounts(accounts);
+        }
+        return authResponse(existing);
       }
 
-      // action === "login"
-      if (!existing) {
-        // Auto-provision on first login if no account exists yet for frictionless onboarding
-        const id = `usr_${crypto.createHash("md5").update(email).digest("hex").slice(0, 16)}`;
-        const newAccount: StoredAccount = {
-          id,
-          email,
-          displayName,
-          passwordHash: hashed,
-          createdAt: new Date().toISOString(),
-        };
-        accounts[email] = newAccount;
-        saveAccounts(accounts);
-        return NextResponse.json({
-          user: {
-            id: newAccount.id,
-            email: newAccount.email,
-            displayName: newAccount.displayName,
-          },
-        });
+      if (action === "login") {
+        return NextResponse.json({ error: "Incorrect email or password." }, { status: 401 });
       }
 
-      if (existing.passwordHash !== hashed) {
-        return NextResponse.json(
-          { error: "Incorrect password for this account." },
-          { status: 401 }
-        );
-      }
-
-      return NextResponse.json({
-        user: {
-          id: existing.id,
-          email: existing.email,
-          displayName: existing.displayName,
-        },
-      });
+      const newAccount: StoredAccount = {
+        id: `usr_${crypto.randomUUID().replace(/-/g, "").slice(0, 20)}`,
+        email,
+        displayName,
+        passwordHash: hashPassword(password),
+        createdAt: new Date().toISOString(),
+      };
+      accounts[email] = newAccount;
+      saveAccounts(accounts);
+      return authResponse(newAccount);
     }
 
     if (action === "push") {
-      const userId = String(body.userId || "").trim();
-      const email = String(body.email || "").trim();
-      const bundle = body.bundle;
+      const userId = verifySessionToken(req);
+      if (!userId) return unauthorized();
 
-      if (!userId || !bundle) {
-        return NextResponse.json(
-          { error: "Missing userId or progression bundle." },
-          { status: 400 }
-        );
+      const bundle = body.bundle;
+      if (!bundle) {
+        return NextResponse.json({ error: "Missing progression bundle." }, { status: 400 });
       }
 
+      const account = Object.values(loadAccounts()).find((a) => a.id === userId);
       const safeId = sanitizeUserId(userId);
       const updatedAt = new Date().toISOString();
       const record: StoredCloudBundle = {
         userId: safeId,
-        email,
+        email: account?.email,
         updatedAt,
         bundle,
       };
@@ -252,4 +339,3 @@ export async function POST(req: Request) {
     );
   }
 }
-

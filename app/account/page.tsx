@@ -317,10 +317,16 @@ export default function AccountHubPage() {
         const storedKey = localStorage.getItem("astra_access_key");
         if (storedKey) {
           setKeyInput(storedKey);
-          const validated = validateKeyClientSide(storedKey);
-          if (validated.valid && validated.user) {
-            setUserAuth(validated.user);
-          }
+          fetch("/api/auth/verify", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ accessKey: storedKey }),
+          })
+            .then((res) => (res.ok ? res.json() : null))
+            .then((data) => {
+              if (data?.valid && data.user) setUserAuth(data.user);
+            })
+            .catch(() => {});
         }
       } catch {}
 

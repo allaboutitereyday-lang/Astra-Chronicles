@@ -6,6 +6,7 @@ import {
   NarrativeDepthMode,
 } from "@/lib/narrationStyles";
 import { sanitizeVisualNovelProse, sanitizeNarrativeAndMechanics } from "@/lib/proseSanitizer";
+import { validateUserKey, recordUserTurn } from "@/lib/userAccess";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -81,6 +82,7 @@ ${UNIVERSE_STATE_AND_MEMORY_CHECKLIST}`,
     let endpointUrl: string;
     let headers: Record<string, string>;
     let targetModel: string;
+    let cloudUserKey: string | null = null;
 
     // Smart auto-detection: If targetEnvironment is local but modelId has a cloud slug or hybrid alias,
     // auto-route to cloud!
@@ -104,7 +106,16 @@ ${UNIVERSE_STATE_AND_MEMORY_CHECKLIST}`,
         "Content-Type": "application/json",
       };
     } else {
-      // Cloud environment via OpenRouter
+      // Cloud environment via OpenRouter: spends the server's credit, so require a valid access key.
+      const authCheck = validateUserKey(req.headers.get("x-user-key") || body.userAccessKey);
+      if (!authCheck.valid) {
+        return NextResponse.json(
+          { error: authCheck.error || "Access denied. Valid access key required." },
+          { status: authCheck.user?.remainingTurns === 0 ? 403 : 401 }
+        );
+      }
+      cloudUserKey = authCheck.user?.key ?? null;
+
       const apiKey = process.env.OPENROUTER_API_KEY;
       if (!apiKey) {
         return NextResponse.json(
@@ -166,6 +177,13 @@ ${UNIVERSE_STATE_AND_MEMORY_CHECKLIST}`,
     }
 
     const data = await response.json();
+    if (cloudUserKey) {
+      try {
+        recordUserTurn(cloudUserKey, data.usage, targetModel);
+      } catch (trackErr) {
+        console.warn("Failed to record roleplay usage:", trackErr);
+      }
+    }
     const rawContent = data.choices?.[0]?.message?.content ?? "";
     const separated = sanitizeNarrativeAndMechanics(rawContent);
     const cleanedText = sanitizeVisualNovelProse(separated.narrative);

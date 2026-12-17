@@ -1,0 +1,12 @@
+{
+  "REPLACE-WITH-A-LONG-RANDOM-ADMIN-KEY": {
+    "name": "Realm Architect (Admin)",
+    "maxTurns": -1,
+    "role": "admin"
+  },
+  "REPLACE-WITH-A-LONG-RANDOM-TESTER-KEY": {
+    "name": "Alpha Adventurer",
+    "maxTurns": 500,
+    "role": "tester"
+  }
+}
