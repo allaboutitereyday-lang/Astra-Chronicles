@@ -18,6 +18,7 @@ import {
   UNIVERSAL_IMMERSION_AND_GRAMMAR_DIRECTIVE,
 } from "@/lib/narrationStyles";
 import { cleanStreamingProse, streamChatCompletion, throttleLatest } from "@/lib/llmStream";
+import { buildCacheableSystemMessage, cachedPromptTokens } from "@/lib/promptCache";
 import {
   buildActiveSpeakerPersonaLock,
   getCompanionPersonaFingerprint,
@@ -600,10 +601,24 @@ ${
   // =========================================================================
   // PASS 1 SYSTEM PROMPT: LEAN, PURE NOVELIST & CHARACTER ACTOR (ZERO JSON!)
   // =========================================================================
-  const pass1SystemPrompt = `You are an elite interactive novelist and character actor running "${params.storyTitle}" (${params.settingName}).
+  // The prompt is split so that everything that stays the same from turn to turn
+  // (story identity, prose style, grammar rules, output format) comes first.
+  // Providers cache an identical prompt prefix, so this part is billed and
+  // processed at a discount on later turns. Per-turn details follow it.
+  const pass1StaticPrompt = `You are an elite interactive novelist and character actor running "${params.storyTitle}" (${params.settingName}).
 Write with the effortless human immediacy, multi-stage dialogue cadence, "Armor vs. Undercurrent" psychological contrast, wry narrator wit, and grounded physical presence of top-tier OOC.ai roleplay fiction—NEVER like a stiff AI game-master summarizing a checklist.
 
---- ACTIVE SCENE GROUNDING ---
+${proseStyleDirective}
+
+${UNIVERSAL_IMMERSION_AND_GRAMMAR_DIRECTIVE}
+
+--- CRITICAL OUTPUT FORMAT (CLEAN NOVEL PROSE — DO NOT OUTPUT JSON OR SCRIPT SYMBOLS!) ---
+- Output ONLY pure story prose and spoken dialogue in standard double quotes ("...").
+- NEVER output JSON braces, markdown code fences, asterisks (*), chat icons (💬), pipe prefixes (Name｜), or corner brackets (「...」).
+- Interleave 2 to 4 distinct spoken dialogue segments ("...") with somatic micro-reactions, physical business, and punchy staccato beats separated by clean double line breaks (\\n\\n).
+- NEVER write spoken lines or unprompted decisions for ${playerFirstName} inside the world/NPC scene response!`;
+
+  const pass1DynamicPrompt = `--- ACTIVE SCENE GROUNDING ---
 - Location: ${params.location}${params.timeOfDay ? ` (${params.timeOfDay})` : ""}
 - Protagonist: ${playerName} (${params.playerProfile?.gender || "Male"}, Age: ${params.playerProfile?.age || "22"}, Height: ${params.playerProfile?.height || "5'11\""}, ${params.playerProfile?.role || (params.storyId === "ash-and-velvet" ? "Attic Room Tenant" : "Tactician")}${params.storyId === "ash-and-velvet" ? "" : `, Lv.${params.playerProfile?.level || 1}`}, Personality: "${personaVoice.personaTitle}" — ${personaVoice.speechCadence}, Worldview: ${personaVoice.attitudeAndWorldview}, Emergent Playstyle: ${dominantTendencyLabel}${params.playerProfile?.personalityTraits?.length
       ? `, Vibe: ${params.playerProfile.personalityTraits.join(", ")}`
@@ -616,10 +631,6 @@ ${params.pendingObjectives.length > 0
 
 ${voiceFingerprint.promptDirectiveBlock}
 
-${proseStyleDirective}
-
-${UNIVERSAL_IMMERSION_AND_GRAMMAR_DIRECTIVE}
-
 ${subtextBlock}
 
 ${conditionalWorldBlocks}
@@ -627,11 +638,7 @@ ${conditionalWorldBlocks}
 ${speakerLock}
 ${directorBlock}
 
---- CRITICAL OUTPUT FORMAT (CLEAN NOVEL PROSE — DO NOT OUTPUT JSON OR SCRIPT SYMBOLS!) ---
-- Output ONLY pure story prose and spoken dialogue in standard double quotes ("...").
-- NEVER output JSON braces, markdown code fences, asterisks (*), chat icons (💬), pipe prefixes (Name｜), or corner brackets (「...」).
-- Interleave 2 to 4 distinct spoken dialogue segments ("...") with somatic micro-reactions, physical business, and punchy staccato beats separated by clean double line breaks (\\n\\n).
-- NEVER write spoken lines or unprompted decisions for ${playerFirstName} inside the world/NPC scene response!`;
+(Reminder: follow the CRITICAL OUTPUT FORMAT above — plain prose and quoted dialogue only, nothing spoken or decided for ${playerFirstName}.)`;
 
   const cleanHistory = buildCleanConversationHistory(
     params.recentHistory,
@@ -669,8 +676,8 @@ Output your plain-text response in EXACTLY two sections separated by "=== SCENE 
 === SCENE RESPONSE ===
 (The vivid world & character reaction to ${playerFirstName}'s move—elastic pacing, real subtext, natural human dialogue in double quotes, zero JSON or choice lists.)`;
 
-  const pass1Messages: { role: "system" | "user" | "assistant"; content: string }[] = [
-    { role: "system", content: pass1SystemPrompt },
+  // The system message is built per model inside the loop below (see buildCacheableSystemMessage).
+  const pass1ConversationMessages: { role: "system" | "user" | "assistant"; content: string }[] = [
     ...cleanHistory,
     { role: "user", content: pass1UserPrompt },
   ];
@@ -708,7 +715,10 @@ Output your plain-text response in EXACTLY two sections separated by "=== SCENE 
       candidateModel.startsWith("anthropic/") || candidateModel.includes("claude");
     const requestBody = {
       model: candidateModel,
-      messages: pass1Messages,
+      messages: [
+        buildCacheableSystemMessage(candidateModel, pass1StaticPrompt, pass1DynamicPrompt),
+        ...pass1ConversationMessages,
+      ],
       user: params.userKey,
       temperature: Math.max(0.55, Math.min(1.05, params.temperature)),
       max_tokens: Math.max(512, Math.min(6144, params.maxTokens)),
@@ -820,6 +830,9 @@ Output your plain-text response in EXACTLY two sections separated by "=== SCENE 
         combinedUsage.prompt_tokens += usage.prompt_tokens || 0;
         combinedUsage.completion_tokens += usage.completion_tokens || 0;
         combinedUsage.total_tokens += usage.total_tokens || 0;
+        console.info(
+          `[turn] pass1 ${candidateModel}: prompt ${usage.prompt_tokens ?? "?"} tokens, ${cachedPromptTokens(usage)} from cache`
+        );
       }
       break;
     } catch (err: any) {
@@ -940,13 +953,8 @@ PROTAGONIST VOICE & CONVERSATIONAL CHOICE MANDATE:
 - Decision Worldview & Attitude: ${personaVoice.attitudeAndWorldview}
 - Emergent Playstyle Tendencies (from prior choices): ${dominantTendencyLabel}
 - Physical Stature: Gender ${params.playerProfile?.gender || "Male"}, Age ${params.playerProfile?.age || "22"}, Height ${params.playerProfile?.height || "5'11\""}
-- Conversational Style Examples: ${personaVoice.exampleSpokenLines.join(" | ")}${recentPlayerHistorySnippet}
-
-ACTIVE SCENARIOS & OBJECTIVE INDICES:
-${activeQuestsPass2Block}
-
-ALREADY COMPLETED SCENARIOS (DO NOT RE-ASSIGN):
-${completedQuestsPass2Block}
+- Conversational Style Examples: ${personaVoice.exampleSpokenLines.join(" | ")}
+- The player's recent voice and the active/completed scenario lists for THIS turn are given in the user message.
 
 RULES:
 1. "speaker": Must be the primary companion speaking in SCENE PROSE (exact canonical full name from FULL CAST ROSTER: [${allKnownCompanionNames}]), or "Narrator" if nobody else spoke. NEVER set "speaker" to "${playerName}".
@@ -1053,7 +1061,17 @@ JSON SCHEMA:
     }
 }`;
 
-  const pass2UserContent = `CURRENT LOCATION: ${params.location}
+  // Per-turn context lives here, not in the system prompt, so the system prompt
+  // stays identical between turns and providers can reuse its cached prefix.
+  const pass2UserContent = `PLAYER'S RECENT VOICE (match it in the 4 choices):${recentPlayerHistorySnippet}
+
+ACTIVE SCENARIOS & OBJECTIVE INDICES:
+${activeQuestsPass2Block}
+
+ALREADY COMPLETED SCENARIOS (DO NOT RE-ASSIGN):
+${completedQuestsPass2Block}
+
+CURRENT LOCATION: ${params.location}
 PLAYER ACTION: ${continueSeed ? "(Continue unfinished response)" : parsedOoc.inCharacterAction}
 ${extractedPlayerExecution ? `PROTAGONIST EXECUTION:\n${extractedPlayerExecution}\n\n` : ""}SCENE PROSE:\n${combinedProseForPass2}`;
 
@@ -1087,6 +1105,7 @@ ${extractedPlayerExecution ? `PROTAGONIST EXECUTION:\n${extractedPlayerExecution
           max_tokens: 950,
           ...(useNativeJsonFormat ? { response_format: { type: "json_object" } } : {}),
           provider: { allow_fallbacks: true, sort: "throughput" },
+          usage: { include: true },
         }),
       });
 
@@ -1099,6 +1118,9 @@ ${extractedPlayerExecution ? `PROTAGONIST EXECUTION:\n${extractedPlayerExecution
         combinedUsage.prompt_tokens += p2Json.usage.prompt_tokens || 0;
         combinedUsage.completion_tokens += p2Json.usage.completion_tokens || 0;
         combinedUsage.total_tokens += p2Json.usage.total_tokens || 0;
+        console.info(
+          `[turn] pass2 ${candidateStateModel}: prompt ${p2Json.usage.prompt_tokens ?? "?"} tokens, ${cachedPromptTokens(p2Json.usage)} from cache`
+        );
       }
       const p2Content = String(p2Json?.choices?.[0]?.message?.content || "");
       const candidateMeta = parseModelJsonLenient(p2Content, params.activeSpeakerName);
