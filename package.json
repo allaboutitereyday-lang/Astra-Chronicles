@@ -11,10 +11,11 @@
     "start": "next start",
     "lint": "eslint",
     "electron:dev": "concurrently \"next dev\" \"wait-on http://localhost:3000 && electron .\"",
-    "electron:build": "next build && electron-builder --win",
+    "electron:build": "node scripts/build-electron.cjs",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:record": "vitest run tests/replay --mode record -u"
+    "test:record": "vitest run tests/replay --mode record -u",
+    "electron:build:dir": "node scripts/build-electron.cjs --dir"
   },
   "build": {
     "appId": "com.astrachronicles.app",
@@ -25,8 +26,8 @@
     },
     "files": [
       "electron/**/*",
-      "out/**/*",
       "package.json",
+      "!node_modules/**/*",
       "!.env*",
       "!**/*.env*"
     ],
@@ -46,7 +47,21 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "Astra Chronicles"
-    }
+    },
+    "extraResources": [
+      {
+        "from": ".next/standalone",
+        "to": "app-server",
+        "filter": [
+          "**/*",
+          "!.env*",
+          "!data/allowed_users.json",
+          "!data/usage_tracking.json",
+          "!data/cloud_saves/**"
+        ]
+      }
+    ],
+    "afterPack": "scripts/electron-after-pack.cjs"
   },
   "dependencies": {
     "@google/genai": "^2.23.0",

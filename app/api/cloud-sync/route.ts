@@ -20,7 +20,7 @@ interface StoredCloudBundle {
   bundle: any;
 }
 
-const CLOUD_DIR = path.join(process.cwd(), "data", "cloud_saves");
+const CLOUD_DIR = path.join(process.env.ASTRA_DATA_DIR || path.join(process.cwd(), "data"), "cloud_saves");
 const ACCOUNTS_FILE = path.join(CLOUD_DIR, "accounts.json");
 
 // In-memory fallback for environments where disk writes are restricted
