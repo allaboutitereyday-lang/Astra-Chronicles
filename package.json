@@ -75,6 +75,7 @@
     "electron-builder": "^26.15.3",
     "eslint": "^9",
     "eslint-config-next": "16.3.5",
+    "fake-indexeddb": "^6.2.9",
     "tailwindcss": "^4",
     "typescript": "^5",
     "vitest": "^4.1.12",
