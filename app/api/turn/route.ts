@@ -3,6 +3,7 @@ import { validateUserKey, recordUserTurn } from "@/lib/userAccess";
 import { RETIRED_MODEL_REPLACEMENTS } from "@/lib/modelCatalog";
 import { resolveWorld } from "@/lib/worlds";
 import { sanitizeTurnResponse } from "@/lib/turnStateSchema";
+import { resolveTurnLoot } from "@/lib/lootRules";
 import { evaluateRelicSynergies, buildSynergyPromptDirective } from "@/lib/relicSynergies";
 import { getNarrationProseDirective, NarrativeDepthMode } from "@/lib/narrationStyles";
 import {
@@ -1993,6 +1994,11 @@ ${continueSeedFallback.slice(-2200)}
     // Repair the shape of the model's state fields before anything applies them.
     const stateCheck = sanitizeTurnResponse(responseData);
     responseData = stateCheck.data;
+    // Plausibility moves within the range the prompt defines (+1..+4 grounded, -5..-15 contradictions).
+    const plausibilityDelta = responseData.system_updates?.plausibility_delta;
+    if (typeof plausibilityDelta === "number") {
+      responseData.system_updates.plausibility_delta = Math.max(-15, Math.min(4, Math.round(plausibilityDelta)));
+    }
     if (stateCheck.issues.length > 0) {
       console.warn(
         `[turn] repaired ${stateCheck.issues.length} model state field(s): ${stateCheck.issues
@@ -2205,40 +2211,27 @@ ${continueSeedFallback.slice(-2200)}
         storyId: storyContext?.id,
       });
 
+      // The model narrates finds; lib/lootRules decides what is dropped and equipped.
+      const loot = resolveTurnLoot({
+        itemsDropped: responseData.player_progression.items_dropped,
+        gearGranted: responseData.player_progression.gear_granted,
+        currentGear: playerProfile?.gear,
+        inventory: Array.isArray(playerProfile?.inventory) ? playerProfile.inventory : [],
+        action: String(action || ""),
+        contextualEquip,
+      });
       if (contextualEquip) {
-        if (!responseData.player_progression.items_dropped) {
-          responseData.player_progression.items_dropped = [];
+        const drops = loot.itemsDropped || [];
+        if (!drops.some((i) => String(i?.name || "").toLowerCase() === contextualEquip.name.toLowerCase())) {
+          drops.push({ ...contextualEquip });
         }
-        const alreadyHasItem = responseData.player_progression.items_dropped.some(
-          (i: any) => i && i.name && i.name.toLowerCase() === contextualEquip.name.toLowerCase()
-        );
-        if (!alreadyHasItem) {
-          responseData.player_progression.items_dropped.push(contextualEquip);
-        }
-        if (!responseData.player_progression.gear_granted) {
-          responseData.player_progression.gear_granted = {};
-        }
-        if (!responseData.player_progression.gear_granted[contextualEquip.slot]) {
-          responseData.player_progression.gear_granted[contextualEquip.slot] = contextualEquip.name;
-        }
-      } else if (
-        responseData.player_progression.items_dropped &&
-        Array.isArray(responseData.player_progression.items_dropped)
-      ) {
-        // If the model dropped an item of type weapon/armor/relic but forgot gear_granted, auto-assign
-        const droppedEquip = responseData.player_progression.items_dropped.find(
-          (i: any) => i && (i.type === "weapon" || i.type === "armor" || i.type === "relic")
-        );
-        if (droppedEquip) {
-          if (!responseData.player_progression.gear_granted) {
-            responseData.player_progression.gear_granted = {};
-          }
-          const slot = droppedEquip.type;
-          if (!responseData.player_progression.gear_granted[slot]) {
-            responseData.player_progression.gear_granted[slot] = droppedEquip.name;
-          }
-        }
+        loot.itemsDropped = drops;
       }
+      // Write back only what the model sent or the rules added, so absent fields stay absent.
+      const prog = responseData.player_progression;
+      if (loot.itemsDropped !== null || "items_dropped" in prog) prog.items_dropped = loot.itemsDropped;
+      if (loot.gearGranted !== null || "gear_granted" in prog) prog.gear_granted = loot.gearGranted;
+      if (loot.notes.length > 0) console.info(`[turn] loot rules: ${loot.notes.join("; ")}`);
 
       // Evaluate hostile encounter escalation ONLY when LLM escalates a hostile story moment
       // and the player did not just conclude or disengage from an active clash
