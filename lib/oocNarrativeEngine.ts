@@ -292,7 +292,11 @@ export function isIntimateSceneContext(params: {
         .map((h) => h?.text || "")
         .join(" ")
     : "";
-  const corpus = `${params.actionText || ""} ${params.narrativeText || ""} ${params.latestDialogue || ""} ${recentSnippet}`;
+  // The broad word list is for what the player writes. Text the model wrote (narration,
+  // dialogue, earlier turns) is full of words like "lips" or "bed", so it goes through the
+  // stricter proseShowsIntimateScene test instead.
+  const playerCorpus = String(params.actionText || "");
+  const modelCorpus = `${params.narrativeText || ""} ${params.latestDialogue || ""} ${recentSnippet}`;
 
   if (/^\[(flame|lust|dom|seduce|intimate|romance|kiss|tease)\b/i.test(String(params.actionText || "").trim())) {
     return true;
@@ -301,7 +305,7 @@ export function isIntimateSceneContext(params: {
   const intimatePattern =
     /\b(kiss|kissing|kisses|lips|tongue|undress|unbutton|unbuttons|unbuttoned|unzip|strip|naked|nude|bare\s+(?:skin|thighs|legs|chest|shoulders|breasts)|breasts|cleavage|nipples|thighs|panties|underwear|bra|lingerie|stockings|towel|skirt\s+flipped|skirt\s+up|lap|straddle|straddling|grind|grinding|moan|moans|moaning|gasp|gasps|shiver|shivers|caress|stroke|grope|spank|choke|pin\s+her|pinned|bed|mattress|sheets|aroused|arousal|lust|climax|orgasm|lick|suck|bite|collarbone|inner\s+thigh|footplay|barefoot|toes|sole|arch|ankle|kneel|knees|obey|submit|submission|dominate|intimate|make\s+out)\b/i;
 
-  return intimatePattern.test(corpus);
+  return intimatePattern.test(playerCorpus) || proseShowsIntimateScene(modelCorpus);
 }
 
 // Words that on their own signal a sexual or undressing scene.

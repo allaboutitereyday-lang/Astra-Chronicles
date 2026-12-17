@@ -3,6 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { RETIRED_MODEL_REPLACEMENTS, replaceRetiredModel } from "@/lib/modelCatalog";
 import {
+  isIntimateSceneContext,
   proseShowsIntimateScene,
   resolveChoiceModelChain,
   resolveCreativeModelChain,
@@ -74,5 +75,39 @@ describe("proseShowsIntimateScene", () => {
     ["straddling", "She straddled his lap, breath catching.", true],
   ])("%s", (_label, prose, expected) => {
     expect(proseShowsIntimateScene(prose)).toBe(expected);
+  });
+});
+
+describe("isIntimateSceneContext (picks the narration model)", () => {
+  const opening =
+    "Evelyn leans back against the balustrade. A faint, razor-thin smile touches her lips as she studies the stranger.";
+
+  it("ignores everyday narration in recent history (found in a playtest)", () => {
+    expect(
+      isIntimateSceneContext({
+        actionText: "I step into the lantern light and tell her I'm only passing through.",
+        recentHistory: [{ speaker: "Evelyn", text: opening }],
+      })
+    ).toBe(false);
+  });
+
+  it("still reacts to what the player writes", () => {
+    expect(isIntimateSceneContext({ actionText: "I lean in and kiss her." })).toBe(true);
+    expect(isIntimateSceneContext({ actionText: "[Flirt/Tease]: 'Nice view.' + wink" })).toBe(false);
+    expect(isIntimateSceneContext({ actionText: "[Tease/Bold]: 'Careful now.' + grin" })).toBe(true);
+  });
+
+  it("still reacts to an explicit scene already under way", () => {
+    expect(
+      isIntimateSceneContext({
+        actionText: "I hold her gaze.",
+        recentHistory: [{ speaker: "Mira", text: "She let the robe slip and began to undress." }],
+      })
+    ).toBe(true);
+  });
+
+  it("still uses relationship meters and wardrobe", () => {
+    expect(isIntimateSceneContext({ actionText: "Hello.", presentCompanions: [{ affection: 55 }] })).toBe(true);
+    expect(isIntimateSceneContext({ actionText: "Hello.", presentCompanions: [{ activeWardrobe: "nightwear" }] })).toBe(true);
   });
 });
