@@ -28,7 +28,7 @@ function readUserEnv() {
       file,
       [
         "# Astra Chronicles desktop settings. Restart the app after editing.",
-        "# Your OpenRouter key (https://openrouter.ai/keys). Leave empty to play with a local Ollama server.",
+        "# Your OpenRouter key (https://openrouter.ai/keys). The game needs it to write the story.",
         "OPENROUTER_API_KEY=",
         "",
       ].join("\n")
@@ -202,7 +202,12 @@ if (!app.requestSingleInstanceLock()) {
         const { env: userEnv, file: envFile } = readUserEnv();
         await startServer(accessKey, userEnv);
         if (!userEnv.OPENROUTER_API_KEY && !process.env.OPENROUTER_API_KEY) {
-          console.warn(`No OPENROUTER_API_KEY in ${envFile}; only a local Ollama server will work.`);
+          dialog.showMessageBox({
+            type: "info",
+            title: "Astra Chronicles needs an OpenRouter key",
+            message: "The story is written by AI models reached through OpenRouter.",
+            detail: `Put your key (from https://openrouter.ai/keys) after OPENROUTER_API_KEY= in:\n\n${envFile}\n\nthen restart the app.`,
+          });
         }
       } catch (err) {
         dialog.showErrorBox(
