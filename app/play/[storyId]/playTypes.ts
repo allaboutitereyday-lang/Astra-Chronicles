@@ -186,3 +186,19 @@ export interface SaveSlotData {
   /** Condensed events older than the turn prompt's history window. */
   storySummary?: StorySummary | null;
 }
+
+/**
+ * What a delete or rewind changed, kept for a few seconds so the player can undo it.
+ * Both actions only touch the chat log, the speaker line and the choices.
+ */
+export interface StoryUndoSnapshot {
+  message: string;
+  detail?: string;
+  chatLog: ChatMessage[];
+  speaker: string;
+  dialogue: string;
+  choices: string[];
+  /** The log right after the action; undo is refused once the story has moved on. */
+  afterLogLength: number;
+  afterLastId: string | undefined;
+}

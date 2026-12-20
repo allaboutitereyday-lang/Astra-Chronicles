@@ -123,6 +123,7 @@ import { processImageUpload } from "@/lib/imageUtils";
 import { validateKeyClientSide } from "@/lib/clientKeyValidation";
 import { fetchTurnStreaming, type TurnPhase } from "@/lib/turnStreamClient";
 import TurnProgress from "@/components/play/TurnProgress";
+import { UndoBar } from "@/components/play/UndoBar";
 import { isSummaryStale, planSummaryUpdate, summaryForPrompt, type StorySummary } from "@/lib/storySummary";
 import { ScreenTransitionOverlay, ScreenTransitionConfig } from "@/components/ScreenTransitionOverlay";
 import { GeneratedGearPiece } from "@/app/api/generate-starting-gear/route";
@@ -190,7 +191,7 @@ import { SummonModal } from "@/components/play/SummonModal";
 import { StarfallBarracksModal } from "@/components/play/StarfallBarracksModal";
 import { StarfallTacticalCombatHud } from "@/components/play/StarfallTacticalCombatHud";
 import { GameOverModal } from "@/components/play/GameOverModal";
-import type { InventoryItem, Companion, PlayerProfile, RoleplayState, ChatMessage, SaveSlotData } from "./playTypes";
+import type { InventoryItem, Companion, PlayerProfile, RoleplayState, ChatMessage, SaveSlotData, StoryUndoSnapshot } from "./playTypes";
 import { ARIA_EXPRESSIONS, EVELYN_EXPRESSIONS, SERENA_EXPRESSIONS, MORGANA_EXPRESSIONS, PERCI_EXPRESSIONS, DEFAULT_FALLBACK_SPRITE, LOCATION_BACKGROUNDS, DEFAULT_BG, RACE_PRESETS, preloadStoryAssets, CONTINENT_REGIONS } from "./sceneAssets";
 import { normalizeSystemState } from "./systemState";
 
@@ -1797,6 +1798,8 @@ export default function VisualNovelGame() {
       });
   };
   const [choices, setChoices] = useState<string[]>([]);
+  // Delete and rewind can be undone for a few seconds (UndoBar).
+  const [storyUndo, setStoryUndo] = useState<StoryUndoSnapshot | null>(null);
   const dialogueFeedRef = useRef<HTMLDivElement | null>(null);
   const isResumingSaveRef = useRef(false);
 
@@ -5198,6 +5201,20 @@ export default function VisualNovelGame() {
     (id: string) => {
       if (isLoading) return;
       soundEffects.playClick();
+      const beforeLog = chatLogRef.current || [];
+      const afterLog = beforeLog.filter((msg) => msg.id !== id);
+      if (afterLog.length !== beforeLog.length) {
+        const removed = beforeLog.find((msg) => msg.id === id);
+        setStoryUndo({
+          message: removed?.sender === "user" ? "Your action was deleted" : "Message deleted",
+          chatLog: beforeLog,
+          speaker: gameStateRef.current.speaker,
+          dialogue: gameStateRef.current.dialogue,
+          choices: choicesRef.current,
+          afterLogLength: afterLog.length,
+          afterLastId: afterLog[afterLog.length - 1]?.id,
+        });
+      }
       if (editingMessageId === id) {
         setEditingMessageId(null);
         setEditingText("");
@@ -5584,6 +5601,17 @@ export default function VisualNovelGame() {
     pendingSwipeVariantsRef.current = [];
     const truncatedLog = curLog.slice(0, targetIdx + 1);
     const targetMsg = truncatedLog[targetIdx];
+    const discarded = curLog.length - truncatedLog.length;
+    setStoryUndo({
+      message: `Rewound to ${targetMsg.speakerName || "this"}'s turn`,
+      detail: `${discarded} later message${discarded === 1 ? "" : "s"} removed`,
+      chatLog: curLog,
+      speaker: gameStateRef.current.speaker,
+      dialogue: gameStateRef.current.dialogue,
+      choices: choicesRef.current,
+      afterLogLength: truncatedLog.length,
+      afterLastId: targetMsg.id,
+    });
 
     chatLogRef.current = truncatedLog;
     setChatLog(truncatedLog);
@@ -5611,14 +5639,47 @@ export default function VisualNovelGame() {
       gameState: nextGameState,
       choices: restoredChoices,
     });
-
-    pushNotificationRef.current?.({
-      id: `rewind_${Date.now()}`,
-      type: "system_alert",
-      title: "CHRONICLE REWOUND",
-      subtitle: `Restored timeline to ${targetMsg.speakerName}'s turn (${targetMsg.timestamp}).`,
-    });
   }, []);
+
+  /** Puts back what the last delete or rewind removed, if the story hasn't moved on since. */
+  const handleUndoStoryAction = useCallback(() => {
+    const snap = storyUndo;
+    setStoryUndo(null);
+    if (!snap || isLoadingRef.current) return;
+    const cur = chatLogRef.current || [];
+    if (cur.length !== snap.afterLogLength || cur[cur.length - 1]?.id !== snap.afterLastId) return;
+
+    soundEffects.playClick();
+    chatLogRef.current = snap.chatLog;
+    setChatLog(snap.chatLog);
+    // Show the restored line at once rather than typing it out again. Only when it changes:
+    // the flag is cleared by the effect that runs on a new line.
+    if (snap.dialogue !== gameStateRef.current.dialogue) isResumingSaveRef.current = true;
+    const restoredGameState: RoleplayState = {
+      ...gameStateRef.current,
+      speaker: snap.speaker,
+      dialogue: snap.dialogue,
+    };
+    gameStateRef.current = restoredGameState;
+    setGameState(restoredGameState);
+    setDisplayedText(snap.dialogue);
+    choicesRef.current = snap.choices;
+    setChoices(snap.choices);
+    performAutoSaveRef.current?.({
+      chatLog: snap.chatLog,
+      gameState: restoredGameState,
+      choices: snap.choices,
+    });
+  }, [storyUndo]);
+  const dismissStoryUndo = useCallback(() => setStoryUndo(null), []);
+
+  // Once the story moves on (a new turn, another edit), the undo no longer applies.
+  useEffect(() => {
+    if (!storyUndo) return;
+    if (chatLog.length !== storyUndo.afterLogLength || chatLog[chatLog.length - 1]?.id !== storyUndo.afterLastId) {
+      setStoryUndo(null);
+    }
+  }, [chatLog, storyUndo]);
 
   const handleSummonExecuted = (payload: {
     count: 1 | 10;
@@ -12363,6 +12424,15 @@ export default function VisualNovelGame() {
         storyId={currentStory.id}
       />
 
+      {storyUndo && (
+        <UndoBar
+          message={storyUndo.message}
+          detail={storyUndo.detail}
+          onUndo={handleUndoStoryAction}
+          onDismiss={dismissStoryUndo}
+        />
+      )}
+
       {/* TOP HUD */}
       <header className="absolute top-[calc(0.5rem+env(safe-area-inset-top,0px))] sm:top-3 inset-x-2 sm:inset-x-6 md:inset-x-8 z-40 pointer-events-auto select-none">
         {/* MOBILE TOP HUD (< sm) */}
@@ -12622,7 +12692,7 @@ export default function VisualNovelGame() {
                   player.name.charAt(0)
                 )}
               </div>
-              <div className="text-left hidden sm:block min-w-[64px] lg:min-w-[82px] max-w-[130px] shrink-0">
+              <div className="text-left hidden sm:block min-w-[48px] max-w-[130px] shrink">
                 <p className="font-semibold leading-tight text-white group-hover:text-amber-300 transition-colors truncate">
                   {player.name}
                 </p>
@@ -13068,8 +13138,8 @@ export default function VisualNovelGame() {
         <div
           className={
             currentStory.id === "ash-and-velvet"
-              ? "flex-1 min-w-0 flex flex-col gap-2 min-h-0 h-full overflow-hidden"
-              : "flex flex-col justify-end gap-1.5 sm:gap-2 flex-1 min-h-0"
+              ? "flex-1 min-w-0 flex flex-col gap-2 min-h-0 h-full overflow-hidden [@media(max-height:500px)]:overflow-y-auto"
+              : "flex flex-col justify-end gap-1.5 sm:gap-2 flex-1 min-h-0 [@media(max-height:500px)]:justify-start [@media(max-height:500px)]:overflow-y-auto"
           }
         >
           {/* MOBILE VISUAL NOVEL SPOTLIGHT STAGE (< sm) — Hidden in Ash & Velvet since AshVelvetScenePanel renders responsively */}
@@ -13240,8 +13310,8 @@ export default function VisualNovelGame() {
           <div
             className={
               currentStory.id === "ash-and-velvet"
-                ? "pointer-events-auto relative bg-[#15141E] border-2 border-[#07070A] shadow-[4px_4px_0px_#07070A] overflow-hidden flex flex-col flex-1 min-h-[140px]"
-                : `pointer-events-auto relative bg-zinc-950/95 backdrop-blur-2xl border border-white/15 rounded-2xl sm:rounded-3xl shadow-2xl overflow-hidden flex flex-col flex-1 min-h-0 ${activeClash?.isActive || player.labyrinthState?.activeEncounter?.isActive
+                ? "pointer-events-auto relative bg-[#15141E] border-2 border-[#07070A] shadow-[4px_4px_0px_#07070A] overflow-hidden flex flex-col flex-1 min-h-[min(140px,34dvh)] [@media(max-height:500px)]:min-h-[62dvh]! [@media(max-height:500px)]:max-h-none!"
+                : `pointer-events-auto relative bg-zinc-950/95 backdrop-blur-2xl border border-white/15 rounded-2xl sm:rounded-3xl shadow-2xl overflow-hidden flex flex-col flex-1 min-h-[min(10rem,34dvh)] [@media(max-height:500px)]:min-h-[62dvh]! [@media(max-height:500px)]:max-h-none! ${activeClash?.isActive || player.labyrinthState?.activeEncounter?.isActive
                   ? "max-h-[46dvh] sm:max-h-[50vh] md:max-h-[54vh]"
                   : isMobileStageCollapsed
                     ? "max-h-[72dvh] sm:max-h-[50vh] md:max-h-[54vh]"
@@ -13990,8 +14060,8 @@ export default function VisualNovelGame() {
               <div
                 className={
                   currentStory.id === "ash-and-velvet"
-                    ? "pointer-events-auto bg-[#15141D]/98 backdrop-blur-2xl border-2 border-[#07070A] shadow-[4px_4px_0px_#07070A] overflow-hidden flex flex-col shrink-0 select-none"
-                    : "pointer-events-auto bg-zinc-950/95 backdrop-blur-2xl border border-white/15 rounded-2xl shadow-2xl overflow-hidden flex flex-col shrink-0 select-none"
+                    ? "pointer-events-auto bg-[#15141D]/98 backdrop-blur-2xl border-2 border-[#07070A] shadow-[4px_4px_0px_#07070A] overflow-hidden flex flex-col min-h-0 [@media(max-height:500px)]:shrink-0 select-none"
+                    : "pointer-events-auto bg-zinc-950/95 backdrop-blur-2xl border border-white/15 rounded-2xl shadow-2xl overflow-hidden flex flex-col min-h-0 [@media(max-height:500px)]:shrink-0 select-none"
                 }
               >
                 {/* Compact Single-Row Control Strip Inside Composer */}
@@ -14148,9 +14218,9 @@ export default function VisualNovelGame() {
 
                 {/* Expandable Choices Tray Inside Unified Box */}
                 {showChoiceControls && !isChoicesCollapsed && (
-                  <div className={currentStory.id === "ash-and-velvet" ? "" : "px-2 py-1.5 border-b border-white/10 bg-zinc-950/60 space-y-1.5"}>
+                  <div className={currentStory.id === "ash-and-velvet" ? "min-h-0 overflow-y-auto" : "px-2 py-1.5 border-b border-white/10 bg-zinc-950/60 flex flex-col gap-1.5 min-h-0"}>
                     {currentStory.id !== "ash-and-velvet" && (
-                      <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+                      <div className="flex items-center gap-1 overflow-x-auto no-scrollbar shrink-0">
                         <button
                           type="button"
                           onClick={() => handleRerollChoices("romantic")}
@@ -14196,7 +14266,7 @@ export default function VisualNovelGame() {
                         }}
                       />
                     ) : (
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-1.5 sm:gap-2 max-h-[24dvh] sm:max-h-36 overflow-y-auto pr-0.5">
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-1.5 sm:gap-2 max-h-[24dvh] sm:max-h-36 min-h-0 overflow-y-auto pr-0.5">
                         {choices.map((choice, idx) => {
                           const tagMatch = choice.match(/^(\[[^\]]+\](?::)?)\s*(.*)$/);
                           const tag = tagMatch ? tagMatch[1] : null;
