@@ -11,7 +11,11 @@
     "start": "next start",
     "lint": "eslint",
     "electron:dev": "concurrently \"next dev\" \"wait-on http://localhost:3000 && electron .\"",
-    "electron:build": "next build && electron-builder --win"
+    "electron:build": "node scripts/build-electron.cjs",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:record": "vitest run tests/replay --mode record -u",
+    "electron:build:dir": "node scripts/build-electron.cjs --dir"
   },
   "build": {
     "appId": "com.astrachronicles.app",
@@ -22,8 +26,8 @@
     },
     "files": [
       "electron/**/*",
-      "out/**/*",
       "package.json",
+      "!node_modules/**/*",
       "!.env*",
       "!**/*.env*"
     ],
@@ -43,7 +47,21 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "Astra Chronicles"
-    }
+    },
+    "extraResources": [
+      {
+        "from": ".next/standalone",
+        "to": "app-server",
+        "filter": [
+          "**/*",
+          "!.env*",
+          "!data/allowed_users.json",
+          "!data/usage_tracking.json",
+          "!data/cloud_saves/**"
+        ]
+      }
+    ],
+    "afterPack": "scripts/electron-after-pack.cjs"
   },
   "dependencies": {
     "@google/genai": "^2.23.0",
@@ -59,6 +77,7 @@
     "remark-breaks": "^4.0.0",
     "remark-gfm": "^4.0.1",
     "tailwind-merge": "^3.7.0",
+    "zod": "^4.6.7",
     "zustand": "^5.0.15"
   },
   "devDependencies": {
@@ -71,8 +90,10 @@
     "electron-builder": "^26.15.3",
     "eslint": "^9",
     "eslint-config-next": "16.3.5",
+    "fake-indexeddb": "^6.2.9",
     "tailwindcss": "^4",
     "typescript": "^5",
+    "vitest": "^4.1.12",
     "wait-on": "^9.5.1"
   },
   "allowScripts": {

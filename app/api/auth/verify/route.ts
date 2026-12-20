@@ -1,9 +1,12 @@
 import { NextResponse } from "next/server";
+import { rateLimit } from "@/lib/rateLimit";
 import { validateUserKey } from "@/lib/userAccess";
 
 export const runtime = "nodejs";
 
 export async function POST(req: Request) {
+  const limited = rateLimit(req, "auth");
+  if (limited) return limited;
   try {
     const { accessKey } = await req.json();
 

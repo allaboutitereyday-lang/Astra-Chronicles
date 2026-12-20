@@ -25,9 +25,8 @@ function getAvatarCacheKey(avatarStr: string, name: string): string {
 }
 
 export const VISION_FALLBACK_CHAIN = [
-  "google/gemini-2.5-flash",
+  "google/gemini-3.5-flash-lite",
   "openai/gpt-4o-mini",
-  "qwen/qwen-2-vl-72b-instruct",
 ];
 
 /**

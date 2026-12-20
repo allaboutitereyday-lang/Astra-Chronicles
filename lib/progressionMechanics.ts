@@ -26,6 +26,7 @@ export {
   getDiscoveredCompanions 
 } from "./trialModifiers";
 import { DeathRegressionRecord, PenaltyScenarioState, QuestDifficulty, QuestType, SystemQuest } from "@/types/system";
+import { isWorld } from "@/lib/worlds";
 
 // ============================================================================
 // 1. COMPANION AFFECTION TIERS & TRIALS RESONANCE
@@ -982,7 +983,7 @@ export function detectContextualEquipmentAcquisition(params: {
   currentGear?: { weapon?: string; armor?: string; relic?: string };
   storyId?: string;
 }): ContextualDetectedEquipment | null {
-  if (params.storyId === "ash-and-velvet") return null;
+  if (isWorld({ id: params.storyId }, "ash-and-velvet")) return null;
   const combinedText = `${params.action || ""} \n ${params.storyText || ""}`.trim();
   if (!combinedText) return null;
 

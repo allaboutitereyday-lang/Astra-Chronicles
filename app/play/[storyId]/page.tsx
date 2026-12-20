@@ -95,7 +95,7 @@ import {
   createBlueprintFromPlayer,
   normalizeCharacterBlueprint,
 } from "@/lib/characterRosterStorage";
-import { StoryCompanion, StoryContext, VisitedStoryNode, AbilityDetail, TimelineEcho, RelicUnsealingCondition, RelicAwakenedForm, CharacterVisualDNA, HeroineGuardTier, CompanionCoreMemory, NpcKnowledgeMap } from "@/types/story";
+import { StoryCompanion, StoryContext, VisitedStoryNode, AbilityDetail, TimelineEcho, HeroineGuardTier, NpcKnowledgeMap } from "@/types/story";
 import { getCompanionKnowledge } from "@/lib/knowledgeGating";
 import { ensureRelicUnsealingCondition, ensureInventoryRelicConditions, updateInventoryUnsealingProgress, awakenRelicItem } from "@/lib/relicAwakening";
 import { SectorClashHud, ClashCombatPopup, ClashVisualHitEvent } from "@/components/play/SectorClashHud";
@@ -107,24 +107,7 @@ import {
 import { MobileCommandSheet } from "@/components/play/MobileCommandSheet";
 import { ActionInputBar } from "@/components/play/ActionInputBar";
 import { ChatMessageItem, ChatMessageSwipe, HeroineStatDeltaPill } from "@/components/play/ChatMessageItem";
-import {
-  evaluateDeathAndRegression,
-  CURSED_RELIC_TABLE,
-  CAMP_GIFT_CATALOG,
-  CombatStanceType,
-  detectContextualEquipmentAcquisition,
-  calculateEarnedAffectionDelta,
-  synthesizeDynamicCompanionSentiment,
-  evaluateDynamicCoreMemoryUnlock,
-  getHeroineResistanceProfile,
-  calibrateQuestRankAndRewards,
-  clampTurnProgressionDeltas,
-  BASE_LEVEL_ONE_MAX_EXP,
-  getRequiredExpForLevel,
-  resolveProtagonistExpGain,
-  resolveCompanionExpGain,
-  calculateClashVictoryExp,
-} from "@/lib/progressionMechanics";
+import { evaluateDeathAndRegression, CURSED_RELIC_TABLE, CAMP_GIFT_CATALOG, detectContextualEquipmentAcquisition, calculateEarnedAffectionDelta, synthesizeDynamicCompanionSentiment, evaluateDynamicCoreMemoryUnlock, getHeroineResistanceProfile, calibrateQuestRankAndRewards, clampTurnProgressionDeltas, BASE_LEVEL_ONE_MAX_EXP, getRequiredExpForLevel, resolveProtagonistExpGain, resolveCompanionExpGain, calculateClashVictoryExp } from "@/lib/progressionMechanics";
 import { evaluateRelicSynergies } from "@/lib/relicSynergies";
 import { decodeMultiverseSeed } from "@/lib/multiverseShare";
 import { getStoryById } from "@/lib/storyStorage";
@@ -138,6 +121,10 @@ import {
 } from "@/lib/codexStorage";
 import { processImageUpload } from "@/lib/imageUtils";
 import { validateKeyClientSide } from "@/lib/clientKeyValidation";
+import { fetchTurnStreaming, type TurnPhase } from "@/lib/turnStreamClient";
+import TurnProgress from "@/components/play/TurnProgress";
+import { UndoBar } from "@/components/play/UndoBar";
+import { isSummaryStale, planSummaryUpdate, summaryForPrompt, type StorySummary } from "@/lib/storySummary";
 import { ScreenTransitionOverlay, ScreenTransitionConfig } from "@/components/ScreenTransitionOverlay";
 import { GeneratedGearPiece } from "@/app/api/generate-starting-gear/route";
 import { getNarrationStyleBadge } from "@/lib/narrationStyles";
@@ -167,29 +154,8 @@ import {
   isValidTacticalChoice,
   sanitizeAndFilterChoices,
 } from "@/lib/proseSanitizer";
-import {
-  SOVEREIGN_ORIGIN_PRESETS,
-  SOVEREIGN_CONDUIT_PRESETS,
-  SOVEREIGN_HEROINE_DOSSIERS,
-  SovereignOriginPreset,
-  SovereignConduitPreset,
-  SovereignOrigin,
-  ConduitType,
-  PatronWing,
-} from "@/types/sovereign_spire";
-import {
-  PORT_SOLARIS_ORIGIN_PRESETS,
-  PORT_SOLARIS_CONDUIT_PRESETS,
-  PORT_SOLARIS_HEROINE_DOSSIERS,
-  PortSolarisOriginPreset,
-  PortSolarisConduitPreset,
-  PortSolarisOrigin,
-  FlairConduit,
-  IslandFaction,
-  BoardingHouseState,
-  KeepsakeItem,
-  ShopRole,
-} from "@/types/port_solaris";
+import { SOVEREIGN_ORIGIN_PRESETS, SOVEREIGN_CONDUIT_PRESETS, SOVEREIGN_HEROINE_DOSSIERS } from "@/types/sovereign_spire";
+import { PORT_SOLARIS_HEROINE_DOSSIERS, PortSolarisOriginPreset, BoardingHouseState } from "@/types/port_solaris";
 import {
   resolveSpotlightCompanion,
   isCompanionSpotlighted,
@@ -204,67 +170,17 @@ import {
   paydownDebt,
   calculateDailyCafeRevenue,
 } from "@/lib/portSolarisEngine";
-import {
-  STARFALL_HEROINE_DOSSIERS,
-  StarfallOriginPreset,
-  StarfallOrigin,
-  StarfallRole,
-  StarfallFaction,
-  StarRank,
-  HeroStatus,
-  FormationSlot,
-  HeroCombatStats,
-  LabyrinthState,
-} from "@/types/starfall_labyrinth";
-import {
-  AshVelvetOrigin,
-  AshVelvetApproach,
-  AshVelvetCircle,
-  AshVelvetHouseState,
-  AshVelvetTurnDeltaSummary,
-} from "@/types/ash_and_velvet";
-import {
-  createInitialAshVelvetState,
-  advanceAshVelvetClock,
-  tickAshVelvetClock,
-  evaluateAshVelvetClockAndScheduleTick,
-  getHeroineScheduleAtClock,
-  getViceLabel,
-  locationsMatchAshVelvet,
-  isOffSiteRedbridgeLocation,
-  clampMeter,
-  clampAshVelvetTurnDelta,
-  resolveHeroineMeters,
-  inferNaturalWardrobeKey,
-  evaluateAshVelvetAdvanceAndBoundary,
-} from "@/lib/ashVelvetEngine";
+import { STARFALL_HEROINE_DOSSIERS, StarfallOriginPreset, StarfallOrigin, StarRank, HeroStatus, LabyrinthState } from "@/types/starfall_labyrinth";
+import { AshVelvetHouseState, AshVelvetTurnDeltaSummary } from "@/types/ash_and_velvet";
+import { createInitialAshVelvetState, evaluateAshVelvetClockAndScheduleTick, getHeroineScheduleAtClock, getViceLabel, locationsMatchAshVelvet, isOffSiteRedbridgeLocation, clampMeter, clampAshVelvetTurnDelta, resolveHeroineMeters, inferNaturalWardrobeKey, evaluateAshVelvetAdvanceAndBoundary } from "@/lib/ashVelvetEngine";
 import { AshVelvetScenePanel, AshVelvetTelemetryRail } from "@/components/play/AshVelvetComicStage";
 import { AshVelvetChoiceDeck } from "@/components/play/AshVelvetChoiceDeck";
 import {
   detectPresentCompanionsFromProse,
   matchCanonicalCompanionName,
 } from "@/lib/scenePresence";
-import {
-  MAX_DEPLOYED_PARTY,
-  SummonPullResult,
-  isStarfallLobbyLocation,
-  inferFloorFromLocation,
-  getFloorType,
-  getFloorTypeLabel,
-  getStarLevelCap,
-  matchesHeroineName,
-  createInitialLabyrinthState,
-  applyAwakening,
-  clampProtagonistStarLevel,
-  hydrateRosterEntryStats,
-  normalizeSquadFormations,
-  syncActiveEncounterFormationWithRoster,
-  syncRosterWithParty,
-} from "@/lib/starfallEngine";
-import {
-  getTowerThemeForFloor,
-  getStarfallFloorBackgroundUrl,
-} from "@/lib/starfallTowerThemes";
+import { MAX_DEPLOYED_PARTY, SummonPullResult, isStarfallLobbyLocation, inferFloorFromLocation, getFloorType, getFloorTypeLabel, getStarLevelCap, matchesHeroineName, createInitialLabyrinthState, applyAwakening, hydrateRosterEntryStats, normalizeSquadFormations, syncActiveEncounterFormationWithRoster, syncRosterWithParty } from "@/lib/starfallEngine";
+import { getStarfallFloorBackgroundUrl } from "@/lib/starfallTowerThemes";
 import {
   getWorldPresets,
   hasCustomWorldPresets,
@@ -275,6 +191,9 @@ import { SummonModal } from "@/components/play/SummonModal";
 import { StarfallBarracksModal } from "@/components/play/StarfallBarracksModal";
 import { StarfallTacticalCombatHud } from "@/components/play/StarfallTacticalCombatHud";
 import { GameOverModal } from "@/components/play/GameOverModal";
+import type { InventoryItem, Companion, PlayerProfile, RoleplayState, ChatMessage, SaveSlotData, StoryUndoSnapshot } from "./playTypes";
+import { ARIA_EXPRESSIONS, EVELYN_EXPRESSIONS, SERENA_EXPRESSIONS, MORGANA_EXPRESSIONS, PERCI_EXPRESSIONS, DEFAULT_FALLBACK_SPRITE, LOCATION_BACKGROUNDS, DEFAULT_BG, RACE_PRESETS, preloadStoryAssets, CONTINENT_REGIONS } from "./sceneAssets";
+import { normalizeSystemState } from "./systemState";
 
 // Dynamic code splitting for heavy interactive canvas graph & secondary modals
 const FlowchartViewer = dynamic(
@@ -309,533 +228,6 @@ const CharacterCardModal = dynamic(
   () => import("@/components/play/CharacterCardModal").then((m) => m.CharacterCardModal),
   { ssr: false }
 );
-
-export interface InventoryItem {
-  id: string;
-  name: string;
-  type: "weapon" | "armor" | "relic" | "consumable" | "material";
-  rarity: "common" | "uncommon" | "rare" | "relic" | "cursed";
-  description: string;
-  effect?: string;
-  imageUrl?: string;
-  isGiftable?: boolean;
-  isAwakened?: boolean;
-  unsealingCondition?: RelicUnsealingCondition;
-  awakenedForm?: RelicAwakenedForm;
-}
-
-export interface Companion {
-  id?: string;
-  name: string;
-  title: string;
-  role?: string;
-  gender?: "female" | "male" | "non-binary";
-  color: string;
-  personality?: string;
-  values?: string[];
-  dislikes?: string[];
-  highCompatibility?: string[];
-  guardTier?: HeroineGuardTier;
-  unlockedCoreMemories?: string[];
-  dynamicCoreMemories?: CompanionCoreMemory[];
-  currentSentiment?: string;
-  trustProgress?: number;
-  armorCrackCount?: number;
-  baseAffection?: number;
-  affection: number;
-  heartRateBpm?: number;
-  affectionLevel?: number;
-  lust?: number;
-  sensitivity?: number;
-  submission?: number;
-  trust?: number;
-  jealousy?: number;
-  activeWardrobe?: string;
-  wardrobeLabels?: Record<string, string>;
-  wardrobeExpressions?: Record<string, Record<string, string>>;
-  romancePath?: string;
-  expressionKey: string;
-  isPresent: boolean;
-  encountered: boolean;
-  relationshipStage?: "stranger" | "acquaintance" | "confidant" | "beloved" | "sworn_partner" | string;
-  intimacyUnlocked?: boolean;
-  milestonesReached?: number[];
-  bespokeRomanceCgUrl?: string;
-  seed?: number;
-  baseImageUrl?: string;
-  visualPrompt?: string;
-  expressions?: Record<string, string>;
-  starRank?: StarRank;
-  baseStarRank?: StarRank;
-  level?: number;
-  exp?: number;
-  maxExp?: number;
-  heroStatus?: HeroStatus;
-  formationSlot?: FormationSlot;
-  combatStats?: HeroCombatStats;
-  currentHp?: number;
-  currentMp?: number;
-  awakenings?: number;
-  fallenOnFloor?: number;
-  fallenCause?: string;
-}
-
-interface PlayerStats {
-  hp: number;
-  maxHp: number;
-  mp: number;
-  maxMp: number;
-  exp: number;
-  maxExp: number;
-  str: number;
-  dex: number;
-  int: number;
-}
-
-interface PlayerProfile {
-  name: string;
-  role: string;
-  gender?: string;
-  age?: string;
-  height?: string;
-  worldOrigin?: string;
-  worldOriginDetails?: string;
-  race?: string;
-  racialTraits?: string[];
-  level: number;
-  stats: PlayerStats;
-  gear: { weapon: string; armor: string; relic: string };
-  gearImages?: Record<string, string>;
-  abilities: string[];
-  abilityDetails?: Record<string, AbilityDetail>;
-  inventory: InventoryItem[];
-  gold?: number;
-  deathCount?: number;
-  activeStance?: CombatStanceType;
-  narrationStyle?: string;
-  visualDescription?: string;
-  visualDna?: CharacterVisualDNA;
-  personality?: string;
-  personalityTraits?: string[];
-  behavioralTendencies?: Record<string, number>;
-  pinnedMemories?: string[];
-  unspentStatPoints?: number;
-  sovereignOrigin?: SovereignOrigin | PortSolarisOrigin | StarfallOrigin | AshVelvetOrigin;
-  conduit?: ConduitType | FlairConduit | StarfallRole | AshVelvetApproach;
-  patronWing?: PatronWing | IslandFaction | StarfallFaction | AshVelvetCircle;
-  matriculationRank?: number;
-  semesterDebtQuota?: number;
-  boardingHouse?: BoardingHouseState;
-  factionStanding?: Record<IslandFaction, number>;
-  equippedKeepsakes?: KeepsakeItem[];
-  labyrinthState?: LabyrinthState;
-  starRank?: StarRank;
-  ashVelvetState?: AshVelvetHouseState;
-}
-
-interface RoleplayState {
-  speaker: string;
-  dialogue: string;
-  location: string;
-  mood: string;
-  bgImage: string;
-  presentCompanions: string[];
-  npcKnowledgeMap?: NpcKnowledgeMap;
-}
-
-interface ChatMessage {
-  id: string;
-  sender: "user" | "character";
-  speakerName: string;
-  text: string;
-  mechanics?: string | null;
-  vitalsImpact?: {
-    hpDelta: number;
-    mpDelta: number;
-    reason?: string | null;
-  } | null;
-  heroineStatDeltas?: HeroineStatDeltaPill[] | null;
-  timestamp: string;
-  avatarSrc?: string;
-  isPending?: boolean;
-  swipes?: ChatMessageSwipe[];
-  activeSwipeIndex?: number;
-  choicesSnapshot?: string[];
-}
-
-interface SaveSlotData {
-  slotId: number;
-  savedAt: string;
-  player: PlayerProfile;
-  playerAvatar: string | null;
-  gameState: RoleplayState;
-  party: Companion[];
-  memories: string[];
-  chatLog: ChatMessage[];
-  systemState?: SystemState;
-  storyId?: string;
-  storyTitle?: string;
-  choices?: string[];
-  visitedNodes?: VisitedStoryNode[];
-  selectedPrologueId?: string;
-  narrationStyle?: string;
-  unlockedCompanions?: string[];
-  timelineScars?: TimelineScar[];
-  covenantState?: CausalCovenantState;
-  frictionState?: CompanionFrictionState;
-  activeClash?: ActiveStoryClashState | null;
-}
-
-// ------------------------------------------------------------------
-// SPRITE MAPPINGS
-// ------------------------------------------------------------------
-const ARIA_EXPRESSIONS: Record<string, string> = {
-  neutral: "/characters/aria/aria_neutral.png",
-  intrigued: "/characters/aria/aria_intrigued.png",
-  flustered: "/characters/aria/aria_flustered.png",
-  smug: "/characters/aria/aria_smug.png",
-  surprised: "/characters/aria/aria_shocked.png",
-  combat_ready: "/characters/aria/aria_combat.png",
-  dangerous: "/characters/aria/aria_combat.png",
-  hurt: "/characters/aria/aria_hurt.png",
-};
-
-const EVELYN_EXPRESSIONS: Record<string, string> = {
-  neutral: "/characters/evelyn/evelyn_neutral.png",
-  intrigued: "/characters/evelyn/evelyn_intrigued.png",
-  flustered: "/characters/evelyn/evelyn_flustered.png",
-  smug: "/characters/evelyn/evelyn_smug.png",
-  surprised: "/characters/evelyn/evelyn_shocked.png",
-  combat_ready: "/characters/evelyn/evelyn_combat.png",
-  dangerous: "/characters/evelyn/evelyn_combat.png",
-  hurt: "/characters/evelyn/evelyn_hurt.png",
-};
-
-const SERENA_EXPRESSIONS: Record<string, string> = {
-  neutral: "/characters/serena/serena_neutral.png",
-  intrigued: "/characters/serena/serena_intrigued.png",
-  flustered: "/characters/serena/serena_flustered.png",
-  smug: "/characters/serena/serena_smug.png",
-  surprised: "/characters/serena/serena_shocked.png",
-  combat_ready: "/characters/serena/serena_combat.png",
-  dangerous: "/characters/serena/serena_combat.png",
-  hurt: "/characters/serena/serena_hurt.png",
-};
-
-const MORGANA_EXPRESSIONS: Record<string, string> = {
-  neutral: "/characters/morgana/morgana_neutral.png",
-  intrigued: "/characters/morgana/morgana_intrigued.png",
-  flustered: "/characters/morgana/morgana_flustered.png",
-  smug: "/characters/morgana/morgana_smug.png",
-  surprised: "/characters/morgana/morgana_intrigued.png",
-  combat_ready: "/characters/morgana/morgana_combat.png",
-  dangerous: "/characters/morgana/morgana_combat.png",
-  hurt: "/characters/morgana/morgana_hurt.png",
-  beckon: "/characters/morgana/morgana_beckon.png",
-};
-
-const PERCI_EXPRESSIONS: Record<string, string> = {
-  neutral: "/characters/perci/perci_neutral.png",
-  intrigued: "/characters/perci/perci_intrigued.png",
-  flustered: "/characters/perci/perci_flustered.png",
-  smug: "/characters/perci/perci_smug.png",
-  surprised: "/characters/perci/perci_shocked.png",
-  combat_ready: "/characters/perci/perci_combat.png",
-  dangerous: "/characters/perci/perci_combat.png",
-  hurt: "/characters/perci/perci_hurt.png",
-};
-
-const DEFAULT_FALLBACK_SPRITE = "https://images.unsplash.com/photo-1534447677768-be436bb09401?auto=format&fit=crop&w=600&q=80";
-
-// ------------------------------------------------------------------
-// BACKGROUND LOOKUPS
-// ------------------------------------------------------------------
-const LOCATION_BACKGROUNDS: Record<string, string> = {
-  "Imperial Capital Imperium": "/backgrounds/imperial_capital_imperium.jpg",
-  "Bloodrose Duchy": "/backgrounds/bloodrose_duchy.jpg",
-  "Gray Zone": "/backgrounds/gray_zone.jpg",
-  "Mage Tower": "/backgrounds/mage_tower.jpg",
-  "Port City Fortus": "/backgrounds/port_city.jpg",
-  "Archon Spire Vault": "/backgrounds/mage_tower.jpg",
-  "Silvanes": "/backgrounds/imperial_capital_imperium.jpg",
-  "Astra Leyline Rift": "/backgrounds/gray_zone.jpg",
-  "Ashen Cathedral": "/backgrounds/bloodrose_duchy.jpg",
-  "Demon Realm Border": "/backgrounds/gray_zone.jpg",
-  "The Seal-Gate & Boarding Quays": "/backgrounds/sovereign-spire/seal_gate.jpg",
-  "The Crucible": "/backgrounds/sovereign-spire/the_crucible.jpg",
-  "The Glass Conservatory": "/backgrounds/sovereign-spire/glass_conservatory.jpg",
-  "The Gilded Exchange": "/backgrounds/sovereign-spire/gilded_exchange.jpg",
-  "The Velvet Spill & The Tribunal Pit": "/backgrounds/sovereign-spire/velvet_spill.jpg",
-  "The Sky-Crown & Sovereign Terraces": "/backgrounds/sovereign-spire/sky_crown.jpg",
-  "Stratum I: The Sunken Cloisters": "/backgrounds/sovereign-spire/seal_gate.jpg",
-  "Stratum II: The Weeping Ossuary": "/backgrounds/sovereign-spire/velvet_spill.jpg",
-  "Stratum III: The Chronos Scars": "/backgrounds/sovereign-spire/glass_conservatory.jpg",
-  "Stratum IV: The Pulse": "/backgrounds/sovereign-spire/sky_crown.jpg",
-  "Driftwood Cove (The Stray Anchor)": "/backgrounds/port-solaris/stray_anchor.jpg",
-  "The Breakers Boardwalk & South Beach": "/backgrounds/port-solaris/breakers_boardwalk.jpg",
-  "The Sunset Rambla": "/backgrounds/port-solaris/sunset_rambla.jpg",
-  "The Campus Terrace (Solaris University)": "/backgrounds/port-solaris/campus_terrace.jpg",
-  "The Platinum Cliffs": "/backgrounds/port-solaris/platinum_cliffs.jpg",
-  "The Stray Anchor: Upstairs Boarding House & Rooftop Terrace": "/backgrounds/port-solaris/stray_anchor.jpg",
-  "The Old Pier Arcade & Night Market": "/backgrounds/port-solaris/breakers_boardwalk.jpg",
-  // Starfall Labyrinth — Floating Lobby Island & 100-Floor Tower Strata
-  "Star Gate Plaza (Main Lobby)": "/backgrounds/starfall-labyrinth/star_gate_plaza.jpg",
-  "The Iron Barracks (Lobby Quarters)": "/backgrounds/starfall-labyrinth/roster_barracks.jpg",
-  "The Memorial Wall (Lobby Ossuary)": "/backgrounds/starfall-labyrinth/memorial_sanctum.jpg",
-  "The Master's Conduit Chamber": "/backgrounds/starfall-labyrinth/masters_console.jpg",
-  "Floor 1: The Verdant Antechamber": "/backgrounds/starfall-labyrinth/verdant_antechamber.jpg",
-  "Floor 5: Safe Zone Lantern Bazaar": "/backgrounds/starfall-labyrinth/safe_zone_bazaar.jpg",
-  "Floor 10: Gate of the Hollow King": "/backgrounds/starfall-labyrinth/hollow_king_gate.jpg",
-  "Stratum I: The Sunken Reliquary (Floors 1–25)": "/backgrounds/starfall-labyrinth/sunken_reliquary.jpg",
-  "Floor 25: Chronos Clocktower Ruins": "/backgrounds/starfall-labyrinth/clocktower_ruins.jpg",
-  "Stratum II: The Chronos Foundry (Floors 26–50)": "/backgrounds/starfall-labyrinth/chronos_foundry.jpg",
-  "Floor 40: Cinder Horizon & Unwound Sun Gate": "/backgrounds/starfall-labyrinth/cinder_horizon_gate.jpg",
-  "Upper Safe Zone: Lantern Broker Sky-Sanctum": "/backgrounds/starfall-labyrinth/lantern_sky_oasis.jpg",
-  "Stratum III: The Eclipse Sanctum (Floors 51–75)": "/backgrounds/starfall-labyrinth/eclipse_sanctum.jpg",
-  "Floor 70: Blood-Moon Viaduct & Crimson Trial Court": "/backgrounds/starfall-labyrinth/crimson_trial_court.jpg",
-  "Stratum IV: The Astral Singularity (Floors 76–99)": "/backgrounds/starfall-labyrinth/astral_singularity.jpg",
-  "Floor 100: Throne of the Administrator": "/backgrounds/starfall-labyrinth/administrators_crown.jpg",
-};
-
-const DEFAULT_BG = "/backgrounds/imperial_capital_imperium.jpg";
-
-export const RACE_PRESETS = [
-  {
-    id: "human",
-    name: "Human",
-    shortLabel: "Human",
-    icon: "🛡️",
-    defaultTraits: ["Adaptable physiology", "Expressive gaze"],
-    description: "Resolute mortal lineage with high versatility.",
-  },
-  {
-    id: "lycan",
-    name: "Lycan / Beastkin",
-    shortLabel: "Lycan",
-    icon: "🐺",
-    defaultTraits: ["Canine ears & fangs", "Dense lupine fur", "Heightened olfactory tracking", "Predatory posture"],
-    description: "Lupine shapeshifter with razor fangs, thick pelt, and predatory senses.",
-  },
-  {
-    id: "elf",
-    name: "High Elf",
-    shortLabel: "High Elf",
-    icon: "🧝",
-    defaultTraits: ["Elongated pointed ears", "Ethereal luminescence", "Refined noble cheekbones"],
-    description: "Ancient graceful kin attuned to ambient ether and astral leylines.",
-  },
-  {
-    id: "demonkin",
-    name: "Demonkin",
-    shortLabel: "Demonkin",
-    icon: "😈",
-    defaultTraits: ["Curved obsidian horns", "Glowing slit pupils", "Pointed fangs", "Barbed tail"],
-    description: "Abyssal heritage bearing demonic horns, fiery eyes, and infernal resilience.",
-  },
-  {
-    id: "dragonborn",
-    name: "Dragonborn",
-    shortLabel: "Dragonkin",
-    icon: "🐉",
-    defaultTraits: ["Fine draconic scales", "Reptilian slit irises", "Horns and crest", "Radiant body heat"],
-    description: "Primordial drake lineage boasting armored scales and draconic majesty.",
-  },
-  {
-    id: "vampire",
-    name: "Vampire",
-    shortLabel: "Vampire",
-    icon: "🧛",
-    defaultTraits: ["Elongated predatory fangs", "Pallid moonlit skin", "Crimson irises", "Cold noble bearing"],
-    description: "Nocturnal bloodborn predator possessing unearthly allure and predatory fangs.",
-  },
-  {
-    id: "custom",
-    name: "Custom Lineage",
-    shortLabel: "Custom",
-    icon: "✨",
-    defaultTraits: [],
-    description: "Define your own unique species and anatomical physiology.",
-  },
-];
-
-/**
- * Silently pre-caches companion expression sprites and key location backgrounds
- * into the browser cache during idle time to prevent blank flashes or image pop-in during dialogue.
- */
-function preloadStoryAssets(): void {
-  if (typeof window === "undefined") return;
-
-  const runPreload = () => {
-    const allUrls = [
-      ...Object.values(ARIA_EXPRESSIONS),
-      ...Object.values(EVELYN_EXPRESSIONS),
-      ...Object.values(SERENA_EXPRESSIONS),
-      ...Object.values(MORGANA_EXPRESSIONS),
-      ...Object.values(PERCI_EXPRESSIONS),
-      ...Object.values(LOCATION_BACKGROUNDS),
-    ];
-
-    const uniqueUrls = Array.from(new Set(allUrls.filter(Boolean)));
-    uniqueUrls.forEach((src) => {
-      const img = new Image();
-      img.src = src;
-    });
-  };
-
-  if ("requestIdleCallback" in window) {
-    (window as any).requestIdleCallback(runPreload, { timeout: 2000 });
-  } else {
-    setTimeout(runPreload, 300);
-  }
-}
-
-/**
- * Normalizes system state, heals improperly completed quests, and deduplicates quests & directives.
- */
-function normalizeSystemState(raw?: SystemState | null, playerLevel: number = 1): SystemState {
-  if (!raw) {
-    return {
-      plausibility: 80,
-      plausibilityTier: "Stable",
-      activeQuests: [],
-      completedQuests: [],
-      systemDirectives: ["Administrator protocol engaged. Causal anchor established at 80%."],
-    };
-  }
-
-  const activeQuests = Array.isArray(raw.activeQuests) ? [...raw.activeQuests] : [];
-  const completedQuests = Array.isArray(raw.completedQuests) ? [...raw.completedQuests] : [];
-
-  // Self-heal: If any quest in completedQuests was not claimed and has incomplete objectives, restore it to active
-  const restoredQuests: SystemQuest[] = [];
-  const validCompleted: SystemQuest[] = [];
-
-  for (const q of completedQuests) {
-    if (!q || !q.title) continue;
-    const calibratedQ = calibrateQuestRankAndRewards(q, { playerLevel });
-    const objs = Array.isArray(calibratedQ.objectives) ? calibratedQ.objectives : [];
-    const allDone = objs.length === 0 || objs.every((o) => o && o.completed);
-    if (!calibratedQ.isClaimed && !allDone && objs.length > 1) {
-      // It was prematurely completed while having pending objectives
-      restoredQuests.push({ ...calibratedQ, status: "active" });
-    } else {
-      const normalizedItem: SystemQuest = {
-        ...calibratedQ,
-        status: "completed",
-        objectives: objs.map((o) => ({ ...o, completed: true })),
-      };
-      const qIdKey = (calibratedQ.id || "").toLowerCase().trim();
-      const qTitleKey = (calibratedQ.title || "").toLowerCase().trim();
-      const existingIdx = validCompleted.findIndex(
-        (existing) =>
-          (qIdKey && (existing.id || "").toLowerCase().trim() === qIdKey) ||
-          (qTitleKey && (existing.title || "").toLowerCase().trim() === qTitleKey)
-      );
-      if (existingIdx !== -1) {
-        // Merge duplicate completed quest (preserve claimed status if either copy was claimed)
-        validCompleted[existingIdx] = {
-          ...validCompleted[existingIdx],
-          isClaimed: Boolean(validCompleted[existingIdx].isClaimed || normalizedItem.isClaimed),
-        };
-      } else {
-        validCompleted.push(normalizedItem);
-      }
-    }
-  }
-
-  // Deduplicate activeQuests and exclude any quest already present in validCompleted
-  const dedupedActive: SystemQuest[] = [];
-  for (const q of [...activeQuests, ...restoredQuests]) {
-    if (!q || !q.title) continue;
-    const calibratedQ = calibrateQuestRankAndRewards(q, { playerLevel });
-    const qIdKey = (calibratedQ.id || "").toLowerCase().trim();
-    const qTitleKey = (calibratedQ.title || "").toLowerCase().trim();
-
-    const alreadyCompleted = validCompleted.some(
-      (c) =>
-        (qIdKey && (c.id || "").toLowerCase().trim() === qIdKey) ||
-        (qTitleKey && (c.title || "").toLowerCase().trim() === qTitleKey)
-    );
-    if (alreadyCompleted) continue;
-
-    const alreadyActive = dedupedActive.some(
-      (a) =>
-        (qIdKey && (a.id || "").toLowerCase().trim() === qIdKey) ||
-        (qTitleKey && (a.title || "").toLowerCase().trim() === qTitleKey)
-    );
-    if (alreadyActive) continue;
-
-    const objs = Array.isArray(calibratedQ.objectives) ? calibratedQ.objectives : [];
-    const allDone = objs.length > 0 && objs.every((o) => o && o.completed);
-    dedupedActive.push({
-      ...calibratedQ,
-      status: allDone ? ("completed" as const) : ("active" as const),
-    });
-  }
-
-  // Deduplicate directives across the log
-  const rawDirs = Array.isArray(raw.systemDirectives) ? raw.systemDirectives : [];
-  const dedupedDirs: string[] = [];
-  const seenDirs = new Set<string>();
-  for (const dir of rawDirs) {
-    if (!dir || typeof dir !== "string") continue;
-    const trimmed = dir.trim();
-    const key = trimmed.toLowerCase();
-    if (!seenDirs.has(key)) {
-      seenDirs.add(key);
-      dedupedDirs.push(trimmed);
-    }
-  }
-
-  return {
-    ...raw,
-    activeQuests: dedupedActive,
-    completedQuests: validCompleted,
-    systemDirectives: dedupedDirs.slice(0, 40),
-  };
-}
-
-// ------------------------------------------------------------------
-// CONTINENT REGIONS MAP
-// ------------------------------------------------------------------
-const CONTINENT_REGIONS = [
-  {
-    name: "Imperial Capital Imperium",
-    zone: "Baltia Empire",
-    danger: "Low (Imperial Guard & Mage Tower)",
-    description: "The fortified seat of the Baltia Empire, centered around the soaring Mage Tower overlooking the central plains.",
-  },
-  {
-    name: "Bloodrose Duchy",
-    zone: "Western Heartland",
-    danger: "Moderate (Noble Conspiracies)",
-    description: "Rolling estate plains carpeted in deep crimson flora and ancient aristocratic bloodline manors.",
-  },
-  {
-    name: "Mage Tower",
-    zone: "Imperial Sanctuaries",
-    danger: "Guarded (Archon Wards)",
-    description: "The colossal spire humming with concentrated celestial conduits, holding forbidden archives and teleportation circles.",
-  },
-  {
-    name: "Port City Fortus",
-    zone: "Southern Maritime",
-    danger: "Moderate (Smugglers & Corsairs)",
-    description: "A bustling stone dock city situated along the southern coast, where maritime trade meets underworld aether contraband.",
-  },
-  {
-    name: "Silvanes",
-    zone: "The Great Canopy",
-    danger: "High (Primeval Beasts)",
-    description: "An ancient, colossal canopy forest separating the Baltia Empire from the northern frontiers.",
-  },
-  {
-    name: "Gray Zone",
-    zone: "Eastern Borderlands",
-    danger: "Deadly (Desolation & Corruption)",
-    description: "A cracked, desiccated badlands forming the barren buffer right outside the volcanic Demon Realm.",
-  },
-];
 
 export default function VisualNovelGame() {
   const params = useParams();
@@ -1721,8 +1113,6 @@ export default function VisualNovelGame() {
     }
   };
 
-
-
   const [party, setParty] = useState<Companion[]>([
     {
       name: "Evelyn Abbandonato",
@@ -1964,6 +1354,9 @@ export default function VisualNovelGame() {
 
   const [isLoading, setIsLoading] = useState(false);
   const [displayedText, setDisplayedText] = useState("");
+  // Prose streamed from /api/turn while a turn is being written, and which stage the turn is in.
+  const [liveProse, setLiveProse] = useState("");
+  const [livePhase, setLivePhase] = useState<TurnPhase | null>(null);
 
   // User Message Typewriter State (for chosen options & custom inputs)
   const [typingUserMsgId, setTypingUserMsgId] = useState<string | null>(null);
@@ -2356,7 +1749,57 @@ export default function VisualNovelGame() {
   const [showAutoSaveIndicator, setShowAutoSaveIndicator] = useState(false);
 
   const [chatLog, setChatLog] = useState<ChatMessage[]>([]);
+  // Running "story so far" for events older than the turn prompt's window (lib/storySummary).
+  const storySummaryRef = useRef<StorySummary | null>(null);
+  const storySummaryInFlightRef = useRef(false);
+
+  /**
+   * After a turn: drop a summary a rewind made stale, and fold messages that have left
+   * the prompt window into the summary once enough have built up. Runs in the
+   * background; a failure just means the next turn tries again.
+   */
+  const maybeUpdateStorySummary = (log: ChatMessage[]) => {
+    if (isSummaryStale(log, storySummaryRef.current)) {
+      storySummaryRef.current = null;
+    }
+    if (storySummaryInFlightRef.current) return;
+    const base = storySummaryRef.current;
+    const plan = planSummaryUpdate(log, base);
+    if (!plan) return;
+
+    storySummaryInFlightRef.current = true;
+    const accessKey = userAuth?.key || localStorage.getItem("astra_access_key") || "";
+    fetch("/api/summarize-history", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-user-key": accessKey },
+      body: JSON.stringify({
+        ...plan,
+        playerName: playerRef.current?.name || "the protagonist",
+        storyTitle: currentStory?.title || "Untitled",
+        targetEnvironment: llmConfig.targetEnvironment,
+        modelId: llmConfig.modelId,
+      }),
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        // Apply only if nothing changed underneath: same base summary, covered message still in the log.
+        if (!json?.summary || storySummaryRef.current !== base) return;
+        if (!chatLogRef.current.some((m) => m.id === plan.throughMessageId)) return;
+        const next: StorySummary = {
+          text: json.summary,
+          throughMessageId: plan.throughMessageId,
+          updatedAt: new Date().toISOString(),
+        };
+        storySummaryRef.current = next;
+      })
+      .catch((err) => console.warn("Story summary update failed:", err))
+      .finally(() => {
+        storySummaryInFlightRef.current = false;
+      });
+  };
   const [choices, setChoices] = useState<string[]>([]);
+  // Delete and rewind can be undone for a few seconds (UndoBar).
+  const [storyUndo, setStoryUndo] = useState<StoryUndoSnapshot | null>(null);
   const dialogueFeedRef = useRef<HTMLDivElement | null>(null);
   const isResumingSaveRef = useRef(false);
 
@@ -5112,6 +4555,7 @@ export default function VisualNovelGame() {
       covenantState: systemState.covenantState,
       frictionState: frictionState || undefined,
       activeClash: activeClash || null,
+      storySummary: storySummaryRef.current,
     };
 
     try {
@@ -5181,6 +4625,7 @@ export default function VisualNovelGame() {
         covenantState: finalSystemState?.covenantState,
         frictionState: override?.frictionState !== undefined ? (override.frictionState || undefined) : (frictionState || undefined),
         activeClash: finalActiveClash,
+        storySummary: storySummaryRef.current,
       };
 
       await saveGameSlot(0, payload);
@@ -5234,6 +4679,7 @@ export default function VisualNovelGame() {
       covenantState: systemState.covenantState,
       frictionState: frictionState || undefined,
       activeClash: activeClash || null,
+      storySummary: storySummaryRef.current,
     };
 
     try {
@@ -5478,6 +4924,7 @@ export default function VisualNovelGame() {
     setMemories(data.memories || []);
     chatLogRef.current = data.chatLog || [];
     setChatLog(data.chatLog || []);
+    storySummaryRef.current = data.storySummary || null;
     if (data.systemState) {
       const normSys = normalizeSystemState(data.systemState, safeLoadedPlayer.level || 1);
       systemStateRef.current = normSys;
@@ -5754,6 +5201,20 @@ export default function VisualNovelGame() {
     (id: string) => {
       if (isLoading) return;
       soundEffects.playClick();
+      const beforeLog = chatLogRef.current || [];
+      const afterLog = beforeLog.filter((msg) => msg.id !== id);
+      if (afterLog.length !== beforeLog.length) {
+        const removed = beforeLog.find((msg) => msg.id === id);
+        setStoryUndo({
+          message: removed?.sender === "user" ? "Your action was deleted" : "Message deleted",
+          chatLog: beforeLog,
+          speaker: gameStateRef.current.speaker,
+          dialogue: gameStateRef.current.dialogue,
+          choices: choicesRef.current,
+          afterLogLength: afterLog.length,
+          afterLastId: afterLog[afterLog.length - 1]?.id,
+        });
+      }
       if (editingMessageId === id) {
         setEditingMessageId(null);
         setEditingText("");
@@ -5881,7 +5342,7 @@ export default function VisualNovelGame() {
     isLoadingRef.current = true;
 
     try {
-      const accessKey = userAuth?.key || localStorage.getItem("astra_user_key") || "";
+      const accessKey = userAuth?.key || localStorage.getItem("astra_access_key") || "";
       const curPlayer = playerRef.current || player;
       const curGs = gameStateRef.current || gameState;
       const { playerAvatar: _omitAvatar, gear: _omitGear, ...playerSansGearImages } = curPlayer as any;
@@ -5896,13 +5357,14 @@ export default function VisualNovelGame() {
           : [],
       };
 
-      const res = await fetch("/api/turn", {
+      const res = await fetchTurnStreaming("/api/turn", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           "x-user-key": accessKey,
         },
         body: JSON.stringify({
+          stream: true,
           action: "[Continue]: Continue the unfinished scene response seamlessly.",
           isCustom: true,
           continueFromMessageText: seedText,
@@ -5923,6 +5385,7 @@ export default function VisualNovelGame() {
           max_tokens: llmConfig.max_tokens,
           repetition_penalty: llmConfig.repetition_penalty,
           narrativeDepth: llmConfig.narrativeDepth,
+          storySummary: summaryForPrompt(curLog, storySummaryRef.current),
           recentHistory: curLog.slice(0, latestCharIdx).slice(-20).map((m) => ({
             speaker: m.speakerName,
             text: m.text,
@@ -5930,6 +5393,10 @@ export default function VisualNovelGame() {
           currentTurnNumber: curLog.length + 1,
           directorNotes: directorNotes.trim() || null,
         }),
+      }, {
+        onProse: setLiveProse,
+        onReset: () => setLiveProse(""),
+        onPhase: setLivePhase,
       });
 
       if (!res.ok) {
@@ -6047,6 +5514,8 @@ export default function VisualNovelGame() {
         subtitle: err?.message || "Failed to continue generation.",
       });
     } finally {
+      setLiveProse("");
+      setLivePhase(null);
       setIsLoading(false);
       isLoadingRef.current = false;
     }
@@ -6132,6 +5601,17 @@ export default function VisualNovelGame() {
     pendingSwipeVariantsRef.current = [];
     const truncatedLog = curLog.slice(0, targetIdx + 1);
     const targetMsg = truncatedLog[targetIdx];
+    const discarded = curLog.length - truncatedLog.length;
+    setStoryUndo({
+      message: `Rewound to ${targetMsg.speakerName || "this"}'s turn`,
+      detail: `${discarded} later message${discarded === 1 ? "" : "s"} removed`,
+      chatLog: curLog,
+      speaker: gameStateRef.current.speaker,
+      dialogue: gameStateRef.current.dialogue,
+      choices: choicesRef.current,
+      afterLogLength: truncatedLog.length,
+      afterLastId: targetMsg.id,
+    });
 
     chatLogRef.current = truncatedLog;
     setChatLog(truncatedLog);
@@ -6159,14 +5639,47 @@ export default function VisualNovelGame() {
       gameState: nextGameState,
       choices: restoredChoices,
     });
-
-    pushNotificationRef.current?.({
-      id: `rewind_${Date.now()}`,
-      type: "system_alert",
-      title: "CHRONICLE REWOUND",
-      subtitle: `Restored timeline to ${targetMsg.speakerName}'s turn (${targetMsg.timestamp}).`,
-    });
   }, []);
+
+  /** Puts back what the last delete or rewind removed, if the story hasn't moved on since. */
+  const handleUndoStoryAction = useCallback(() => {
+    const snap = storyUndo;
+    setStoryUndo(null);
+    if (!snap || isLoadingRef.current) return;
+    const cur = chatLogRef.current || [];
+    if (cur.length !== snap.afterLogLength || cur[cur.length - 1]?.id !== snap.afterLastId) return;
+
+    soundEffects.playClick();
+    chatLogRef.current = snap.chatLog;
+    setChatLog(snap.chatLog);
+    // Show the restored line at once rather than typing it out again. Only when it changes:
+    // the flag is cleared by the effect that runs on a new line.
+    if (snap.dialogue !== gameStateRef.current.dialogue) isResumingSaveRef.current = true;
+    const restoredGameState: RoleplayState = {
+      ...gameStateRef.current,
+      speaker: snap.speaker,
+      dialogue: snap.dialogue,
+    };
+    gameStateRef.current = restoredGameState;
+    setGameState(restoredGameState);
+    setDisplayedText(snap.dialogue);
+    choicesRef.current = snap.choices;
+    setChoices(snap.choices);
+    performAutoSaveRef.current?.({
+      chatLog: snap.chatLog,
+      gameState: restoredGameState,
+      choices: snap.choices,
+    });
+  }, [storyUndo]);
+  const dismissStoryUndo = useCallback(() => setStoryUndo(null), []);
+
+  // Once the story moves on (a new turn, another edit), the undo no longer applies.
+  useEffect(() => {
+    if (!storyUndo) return;
+    if (chatLog.length !== storyUndo.afterLogLength || chatLog[chatLog.length - 1]?.id !== storyUndo.afterLastId) {
+      setStoryUndo(null);
+    }
+  }, [chatLog, storyUndo]);
 
   const handleSummonExecuted = (payload: {
     count: 1 | 10;
@@ -6549,13 +6062,15 @@ export default function VisualNovelGame() {
         !playerWithTendencies.visualDescription ||
         isFallbackVisualDescription(playerWithTendencies.visualDescription);
 
-      const res = await fetch("/api/turn", {
+      let streamedAnyProse = false;
+      const res = await fetchTurnStreaming("/api/turn", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           "x-user-key": accessKey,
         },
         body: JSON.stringify({
+          stream: true,
           action: formattedPayload,
           isCustom,
           gameState: lightGameStateForTurn,
@@ -6577,6 +6092,7 @@ export default function VisualNovelGame() {
           max_tokens: llmConfig.max_tokens,
           repetition_penalty: llmConfig.repetition_penalty,
           narrativeDepth: llmConfig.narrativeDepth,
+          storySummary: summaryForPrompt(chatBeforeTurn, storySummaryRef.current),
           recentHistory: chatBeforeTurn.slice(-24).map((m) => ({
             speaker: m.speakerName,
             text: m.text,
@@ -6590,6 +6106,16 @@ export default function VisualNovelGame() {
           summonContext: turnOverrides?.summonContext || null,
           directorNotes: directorNotes.trim() || null,
         }),
+      }, {
+        onProse: (text) => {
+          streamedAnyProse = true;
+          setLiveProse(text);
+        },
+        onReset: () => {
+          streamedAnyProse = false;
+          setLiveProse("");
+        },
+        onPhase: setLivePhase,
       });
 
       if (!res.ok) {
@@ -6602,6 +6128,11 @@ export default function VisualNovelGame() {
       }
 
       const data = await res.json();
+      // The player already watched this prose being written; show the final
+      // (cleaned) text at once instead of replaying the typewriter.
+      if (streamedAnyProse) {
+        isResumingSaveRef.current = true;
+      }
       if (data._userStats) {
         setUserAuth(data._userStats);
       }
@@ -7763,6 +7294,7 @@ export default function VisualNovelGame() {
       ];
       chatLogRef.current = updatedChatLog;
       setChatLog(updatedChatLog);
+      maybeUpdateStorySummary(updatedChatLog);
 
       if (!isCustom) {
         // Run typewriter on the LLM-generated protagonist execution
@@ -8834,6 +8366,8 @@ export default function VisualNovelGame() {
       });
     } finally {
       setIsLoading(false);
+      setLiveProse("");
+      setLivePhase(null);
     }
   };
   useEffect(() => {
@@ -12890,6 +12424,15 @@ export default function VisualNovelGame() {
         storyId={currentStory.id}
       />
 
+      {storyUndo && (
+        <UndoBar
+          message={storyUndo.message}
+          detail={storyUndo.detail}
+          onUndo={handleUndoStoryAction}
+          onDismiss={dismissStoryUndo}
+        />
+      )}
+
       {/* TOP HUD */}
       <header className="absolute top-[calc(0.5rem+env(safe-area-inset-top,0px))] sm:top-3 inset-x-2 sm:inset-x-6 md:inset-x-8 z-40 pointer-events-auto select-none">
         {/* MOBILE TOP HUD (< sm) */}
@@ -13149,7 +12692,7 @@ export default function VisualNovelGame() {
                   player.name.charAt(0)
                 )}
               </div>
-              <div className="text-left hidden sm:block min-w-[64px] lg:min-w-[82px] max-w-[130px] shrink-0">
+              <div className="text-left hidden sm:block min-w-[48px] max-w-[130px] shrink">
                 <p className="font-semibold leading-tight text-white group-hover:text-amber-300 transition-colors truncate">
                   {player.name}
                 </p>
@@ -13595,8 +13138,8 @@ export default function VisualNovelGame() {
         <div
           className={
             currentStory.id === "ash-and-velvet"
-              ? "flex-1 min-w-0 flex flex-col gap-2 min-h-0 h-full overflow-hidden"
-              : "flex flex-col justify-end gap-1.5 sm:gap-2 flex-1 min-h-0"
+              ? "flex-1 min-w-0 flex flex-col gap-2 min-h-0 h-full overflow-hidden [@media(max-height:500px)]:overflow-y-auto"
+              : "flex flex-col justify-end gap-1.5 sm:gap-2 flex-1 min-h-0 [@media(max-height:500px)]:justify-start [@media(max-height:500px)]:overflow-y-auto"
           }
         >
           {/* MOBILE VISUAL NOVEL SPOTLIGHT STAGE (< sm) — Hidden in Ash & Velvet since AshVelvetScenePanel renders responsively */}
@@ -13767,8 +13310,8 @@ export default function VisualNovelGame() {
           <div
             className={
               currentStory.id === "ash-and-velvet"
-                ? "pointer-events-auto relative bg-[#15141E] border-2 border-[#07070A] shadow-[4px_4px_0px_#07070A] overflow-hidden flex flex-col flex-1 min-h-[140px]"
-                : `pointer-events-auto relative bg-zinc-950/95 backdrop-blur-2xl border border-white/15 rounded-2xl sm:rounded-3xl shadow-2xl overflow-hidden flex flex-col flex-1 min-h-0 ${activeClash?.isActive || player.labyrinthState?.activeEncounter?.isActive
+                ? "pointer-events-auto relative bg-[#15141E] border-2 border-[#07070A] shadow-[4px_4px_0px_#07070A] overflow-hidden flex flex-col flex-1 min-h-[min(140px,34dvh)] [@media(max-height:500px)]:min-h-[62dvh]! [@media(max-height:500px)]:max-h-none!"
+                : `pointer-events-auto relative bg-zinc-950/95 backdrop-blur-2xl border border-white/15 rounded-2xl sm:rounded-3xl shadow-2xl overflow-hidden flex flex-col flex-1 min-h-[min(10rem,34dvh)] [@media(max-height:500px)]:min-h-[62dvh]! [@media(max-height:500px)]:max-h-none! ${activeClash?.isActive || player.labyrinthState?.activeEncounter?.isActive
                   ? "max-h-[46dvh] sm:max-h-[50vh] md:max-h-[54vh]"
                   : isMobileStageCollapsed
                     ? "max-h-[72dvh] sm:max-h-[50vh] md:max-h-[54vh]"
@@ -14362,34 +13905,19 @@ export default function VisualNovelGame() {
                     });
                   })()}
 
-                  {/* DIEGETIC ROTATING LOADING STATUS BANNER */}
                   {isLoading && (
-                    <div className="w-full rounded-2xl border border-rose-500/30 bg-zinc-950/90 px-4 py-3 flex items-center justify-between gap-3 animate-pulse shadow-lg">
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <Sparkles className="w-4 h-4 text-rose-400 animate-spin shrink-0" />
-                        <span className="text-xs font-mono text-zinc-200 truncate">
-                          {loadingPhaseIdx === 0 &&
-                            `Weaving ${gameState.speaker && gameState.speaker !== "Narrator" ? `${gameState.speaker}'s` : "world"} response in ${gameState.location}...`}
-                          {loadingPhaseIdx === 1 &&
-                            (currentStory.id === "ash-and-velvet"
-                              ? `Reading housemate chemistry, body language & unspoken tension...`
-                              : `Evaluating ${player.name}'s ${player.race || "Human"} instincts & active stance...`)}
-                          {loadingPhaseIdx === 2 &&
-                            `Consulting ${(player.pinnedMemories || []).length > 0 ? `${player.pinnedMemories!.length} Pinned Core Memories & ` : ""}Chronicle Canon...`}
-                          {loadingPhaseIdx === 3 &&
-                            (currentStory.id === "ash-and-velvet"
-                              ? `Writing grounded graphic-novel dialogue & next moves...`
-                              : `Synthesizing multi-paragraph literary prose & tactical vectors...`)}
-                        </span>
-                      </div>
-                      <span className="text-[10px] font-mono text-rose-400/80 uppercase tracking-wider shrink-0">
-                        {llmConfig.narrativeDepth === "deep_novelistic"
-                          ? "5-7+ Paragraphs"
-                          : llmConfig.narrativeDepth === "expansive"
-                            ? "3-5 Paragraphs"
-                            : "2-3 Paragraphs"}
-                      </span>
-                    </div>
+                    <TurnProgress
+                      liveProse={liveProse}
+                      livePhase={livePhase}
+                      loadingPhaseIdx={loadingPhaseIdx}
+                      speaker={gameState.speaker}
+                      location={gameState.location}
+                      playerName={player.name}
+                      playerRace={player.race}
+                      pinnedMemoryCount={(player.pinnedMemories || []).length}
+                      isAshVelvet={currentStory.id === "ash-and-velvet"}
+                      narrativeDepth={llmConfig.narrativeDepth}
+                    />
                   )}
                 </div>
 
@@ -14532,8 +14060,8 @@ export default function VisualNovelGame() {
               <div
                 className={
                   currentStory.id === "ash-and-velvet"
-                    ? "pointer-events-auto bg-[#15141D]/98 backdrop-blur-2xl border-2 border-[#07070A] shadow-[4px_4px_0px_#07070A] overflow-hidden flex flex-col shrink-0 select-none"
-                    : "pointer-events-auto bg-zinc-950/95 backdrop-blur-2xl border border-white/15 rounded-2xl shadow-2xl overflow-hidden flex flex-col shrink-0 select-none"
+                    ? "pointer-events-auto bg-[#15141D]/98 backdrop-blur-2xl border-2 border-[#07070A] shadow-[4px_4px_0px_#07070A] overflow-hidden flex flex-col min-h-0 [@media(max-height:500px)]:shrink-0 select-none"
+                    : "pointer-events-auto bg-zinc-950/95 backdrop-blur-2xl border border-white/15 rounded-2xl shadow-2xl overflow-hidden flex flex-col min-h-0 [@media(max-height:500px)]:shrink-0 select-none"
                 }
               >
                 {/* Compact Single-Row Control Strip Inside Composer */}
@@ -14690,9 +14218,9 @@ export default function VisualNovelGame() {
 
                 {/* Expandable Choices Tray Inside Unified Box */}
                 {showChoiceControls && !isChoicesCollapsed && (
-                  <div className={currentStory.id === "ash-and-velvet" ? "" : "px-2 py-1.5 border-b border-white/10 bg-zinc-950/60 space-y-1.5"}>
+                  <div className={currentStory.id === "ash-and-velvet" ? "min-h-0 overflow-y-auto" : "px-2 py-1.5 border-b border-white/10 bg-zinc-950/60 flex flex-col gap-1.5 min-h-0"}>
                     {currentStory.id !== "ash-and-velvet" && (
-                      <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+                      <div className="flex items-center gap-1 overflow-x-auto no-scrollbar shrink-0">
                         <button
                           type="button"
                           onClick={() => handleRerollChoices("romantic")}
@@ -14738,7 +14266,7 @@ export default function VisualNovelGame() {
                         }}
                       />
                     ) : (
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-1.5 sm:gap-2 max-h-[24dvh] sm:max-h-36 overflow-y-auto pr-0.5">
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-1.5 sm:gap-2 max-h-[24dvh] sm:max-h-36 min-h-0 overflow-y-auto pr-0.5">
                         {choices.map((choice, idx) => {
                           const tagMatch = choice.match(/^(\[[^\]]+\](?::)?)\s*(.*)$/);
                           const tag = tagMatch ? tagMatch[1] : null;
@@ -15006,8 +14534,6 @@ export default function VisualNovelGame() {
           />
         );
       })()}
-
-
 
       <SystemQuestModal
         isOpen={showSystemModal}

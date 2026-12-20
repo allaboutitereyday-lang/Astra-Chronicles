@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { rateLimit } from "@/lib/rateLimit";
+import { RETIRED_MODEL_REPLACEMENTS } from "@/lib/modelCatalog";
 import { validateUserKey } from "@/lib/userAccess";
 import { getNarrationProseDirective } from "@/lib/narrationStyles";
 import { sanitizeVisualNovelProse, humanizeGearForProse, humanizeLocationForProse } from "@/lib/proseSanitizer";
@@ -13,23 +15,21 @@ import {
   isIntimateSceneContext,
   resolveChoiceModelChain,
 } from "@/lib/oocNarrativeEngine";
+import { isWorld } from "@/lib/worlds";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
 const EXPAND_MODELS = [
-  "google/gemini-2.5-flash",
+  "google/gemini-3.5-flash-lite",
   "deepseek/deepseek-v3.2",
   "thedrummer/cydonia-24b-v4.1",
-  "sao10k/l3.1-euryale-70b",
+  "thedrummer/skyfall-36b-v2",
   "sao10k/l3-lunaris-8b",
 ];
 
-const LEGACY_MODEL_MIGRATIONS: Record<string, string> = {
-  "nousresearch/hermes-3-llama-3.1-70b": "nousresearch/hermes-4-405b",
-  "nousresearch/hermes-3-llama-3.1-405b": "nousresearch/hermes-4-405b",
-  "deepseek/deepseek-chat": "deepseek/deepseek-v3.2",
-};
+// Saved settings may still name a model OpenRouter has retired; see lib/modelCatalog.ts.
+const LEGACY_MODEL_MIGRATIONS: Record<string, string> = RETIRED_MODEL_REPLACEMENTS;
 
 function shouldUseJsonObjectFormat(model: string): boolean {
   const m = (model || "").toLowerCase();
@@ -97,6 +97,8 @@ function buildFallbackTwoParagraphAction(params: {
 }
 
 export async function POST(req: Request) {
+  const limited = rateLimit(req, "helper", req.headers.get("x-user-key"));
+  if (limited) return limited;
   try {
     const headerKey = req.headers.get("x-user-key");
     const body = await req.json();
@@ -179,9 +181,7 @@ export async function POST(req: Request) {
     const effectiveRepetitionPenalty = typeof repetition_penalty === "number" ? Math.max(1.0, Math.min(1.4, repetition_penalty)) : 1.12;
 
     const isAshVelvet =
-      storyContext?.id === "ash-and-velvet" ||
-      rawStoryId === "ash-and-velvet" ||
-      storyContext?.contentRating === "adult_18";
+      isWorld(storyContext, "ash-and-velvet") || isWorld({ id: rawStoryId }, "ash-and-velvet");
     const portraitAttire = resolvePortraitAttireLabel(
       playerProfile?.visualDna,
       playerProfile?.visualDescription,

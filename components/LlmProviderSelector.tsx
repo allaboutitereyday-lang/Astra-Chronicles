@@ -3,6 +3,7 @@
 import React from "react";
 import { Cloud, Sparkles, X, Settings2, Check, Zap, BookOpen } from "lucide-react";
 import type { NarrativeDepthMode } from "@/lib/narrationStyles";
+import { RETIRED_MODEL_REPLACEMENTS, replaceRetiredModel } from "@/lib/modelCatalog";
 
 export type { NarrativeDepthMode };
 export type TargetEnvironment = "local" | "cloud";
@@ -51,16 +52,12 @@ export const DEFAULT_LLM_CONFIG: LlmConfig = {
   narrativeDepth: "deep_novelistic",
 };
 
-export const LEGACY_MODEL_MIGRATIONS: Record<string, string> = {
-  "nousresearch/hermes-3-llama-3.1-70b": "nousresearch/hermes-4-405b",
-  "nousresearch/hermes-3-llama-3.1-405b": "nousresearch/hermes-4-405b",
-  "deepseek/deepseek-chat": "deepseek/deepseek-v3.2",
-};
+/** Saved settings may name a model OpenRouter has since retired; see lib/modelCatalog.ts. */
+export const LEGACY_MODEL_MIGRATIONS: Record<string, string> = { ...RETIRED_MODEL_REPLACEMENTS };
 
 export function normalizeLegacyModelId(modelId?: string | null): string {
   if (!modelId) return DEFAULT_LLM_CONFIG.modelId;
-  const trimmed = modelId.trim();
-  return LEGACY_MODEL_MIGRATIONS[trimmed] || trimmed;
+  return replaceRetiredModel(modelId);
 }
 
 export function isHybridModelId(modelId?: string | null): boolean {
@@ -176,24 +173,24 @@ export const CLOUD_MODELS = [
     badge: "OOC Pro Flagship",
   },
   {
-    id: "google/gemini-2.5-flash",
-    name: "Gemini 2.5 Flash (1M Context • Fast VN)",
-    shortName: "Gemini 2.5 Flash",
-    description: "High-speed 1M-token context engine used by OOC.ai for deep chronicle memory retention, native portrait vision, and snappy anime/visual-novel pacing.",
+    id: "google/gemini-3.5-flash-lite",
+    name: "Gemini 3.5 Flash Lite (1M Context • Fast VN)",
+    shortName: "Gemini 3.5 Flash Lite",
+    description: "High-speed 1M-token context engine for deep chronicle memory retention, native portrait vision, and snappy anime/visual-novel pacing. Replaces the retired Gemini 2.5 Flash.",
     badge: "Anime & Memory",
   },
   {
-    id: "anthracite-org/magnum-v4-72b",
-    name: "Magnum v4 72B (Uncensored Claude-Style)",
-    shortName: "Magnum v4 72B",
-    description: "Fine-tuned on 72B parameters specifically to replicate Claude Sonnet/Opus literary prose and character depth without safety refusals or lecturing.",
-    badge: "Uncensored Pro",
+    id: "thedrummer/unslopnemo-12b",
+    name: "TheDrummer: UnslopNemo 12B (Uncensored)",
+    shortName: "UnslopNemo 12B",
+    description: "Compact uncensored roleplay model tuned to avoid repetitive stock phrasing. Replaces the retired Magnum v4 72B.",
+    badge: "Uncensored",
   },
   {
-    id: "sao10k/l3.1-euryale-70b",
-    name: "Sao10K: Euryale 70B (v2.2)",
-    shortName: "Euryale 70B",
-    description: "Best-in-class uncensored roleplay & ERP. Nuanced character chemistry, deep psychological reactions, and evocative dark fantasy prose.",
+    id: "thedrummer/skyfall-36b-v2",
+    name: "TheDrummer: Skyfall 36B v2",
+    shortName: "Skyfall 36B",
+    description: "Uncensored roleplay & ERP with strong character chemistry and dark fantasy prose. Replaces the retired Euryale 70B.",
     badge: "Flagship RP",
   },
   {
@@ -241,7 +238,7 @@ export async function sendRoleplayTurn(
   config: LlmConfig
 ): Promise<RoleplayApiResponse> {
   const normalizedId = normalizeLegacyModelId(config.modelId);
-  const resolvedModel = isHybridModelId(normalizedId) ? "sao10k/l3.1-euryale-70b" : normalizedId;
+  const resolvedModel = isHybridModelId(normalizedId) ? "thedrummer/skyfall-36b-v2" : normalizedId;
 
   const res = await fetch("/api/roleplay", {
     method: "POST",

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { rateLimit } from "@/lib/rateLimit";
 import { validateUserKey } from "@/lib/userAccess";
 import {
   generateProceduralLootSvg,
@@ -26,12 +27,11 @@ const OPENROUTER_IMAGE_MODELS = [
   "bytedance-seed/seedream-4.5",          // Seedream 4.5 (Exceptional fantasy concept art)
   "bytedance-seed/seedream-5-0-flash",    // Seedream 5.0 Flash
   "black-forest-labs/flux-3-image",       // FLUX 3 Image
-  "openai/gpt-image-1-mini",              // OpenAI GPT Image Mini
   "google/gemini-nano-banana-2.1",        // Nano Banana 2.1 (Classic fallback)
 ];
 
 const FAST_LLM_MODELS = [
-  "google/gemini-2.5-flash",
+  "google/gemini-3.5-flash-lite",
   "deepseek/deepseek-v3.2",
   "thedrummer/cydonia-24b-v4.1",
 ];
@@ -215,6 +215,8 @@ async function queryImageEngine(
 }
 
 export async function POST(req: Request) {
+  const limited = rateLimit(req, "image", req.headers.get("x-user-key"));
+  if (limited) return limited;
   try {
     const body = await req.json();
     const {
@@ -236,7 +238,15 @@ export async function POST(req: Request) {
       genre,
     } = body;
 
-    const apiKey = process.env.OPENROUTER_API_KEY;
+    // Paid image and prompt models need a valid access key. Without one the route keeps
+    // to its free paths (local ComfyUI, built-in art), as it does when no OpenRouter key
+    // is configured.
+    const accessKey = req.headers.get("x-user-key") || userAccessKey;
+    const authCheck = validateUserKey(accessKey);
+    if (!authCheck.valid && process.env.OPENROUTER_API_KEY) {
+      console.warn("[generate-image] no valid access key; using free image paths only");
+    }
+    const apiKey = authCheck.valid ? process.env.OPENROUTER_API_KEY : undefined;
 
     // -------------------------------------------------------------
     // 1. SCENE CONTEXT GENERATION (FULL MULTI-TURN CONTEXT ENGINE)
